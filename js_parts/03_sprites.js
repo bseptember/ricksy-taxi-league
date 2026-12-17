@@ -258,10 +258,37 @@ RTL.spr = (function (C, m) {
     else if (o.align === "right") x0 = Math.round(x - wAll);
     const hadAlpha = o.alpha != null && o.alpha < 1;
     if (hadAlpha) { ctx.save(); ctx.globalAlpha = Math.max(0, o.alpha); }
-    if (o.shadow) run(ctx, f, tinted(f, o.shadow), str, x0 + sc, y0 + sc, sc, o.slant);
-    run(ctx, f, tinted(f, o.color || C.TV.paper), str, x0, y0, sc, o.slant);
+    const sl = o.slant || 0;
+    const sCv = strCanvas(f, o, str, sc, sl, wAll);
+    if (sCv) ctx.drawImage(sCv, x0, y0);
+    else {
+      if (o.shadow) run(ctx, f, tinted(f, o.shadow), str, x0 + sc, y0 + sc, sc, sl);
+      run(ctx, f, tinted(f, o.color || C.TV.paper), str, x0, y0, sc, sl);
+    }
     if (hadAlpha) ctx.restore();
     return wAll;
+  }
+  /* a whole string drawn once into its own small canvas, then one drawImage per frame instead of one per letter */
+  const strCache = Object.create(null);
+  let strCount = 0;
+  function strCanvas(f, o, str, sc, sl, wAll) {
+    if (wAll <= 0 || str.length > 48) return null;
+    const key = (o.font || "b") + "|" + (o.color || "") + "|" + (o.shadow || "") + "|" + sc + "|" + sl + "|" + str;
+    let c = strCache[key];
+    if (c !== undefined) return c;
+    if (strCount > 400) { for (const k in strCache) delete strCache[k]; strCount = 0; }
+    const w = Math.ceil(wAll + sc + sl * sc + 1), h = f.h * sc + sc;
+    const cv = mk(w, h), g = ctxOf(cv);
+    c = null;
+    if (g) {
+      try {
+        if (o.shadow) run(g, f, tinted(f, o.shadow), str, sc, sc, sc, sl);
+        run(g, f, tinted(f, o.color || C.TV.paper), str, 0, 0, sc, sl);
+        c = cv;
+      } catch (e) { c = null; }
+    }
+    strCache[key] = c; strCount++;
+    return c;
   }
   function run(ctx, f, atlas, str, x, y, sc, slant) {
     for (let i = 0; i < str.length; i++) {

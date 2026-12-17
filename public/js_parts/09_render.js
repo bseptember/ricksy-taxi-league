@@ -552,6 +552,7 @@ RTL.render = (function (C, m, W, S, A) {
 
   function drawScene(ctx, view) {
     if (!A.T.pitch && !A.T.crowd) A.bake();
+    if (A.frameStart) A.frameStart();
     setCam(view);
     const clip = (view.x0 || view.y0 || view.clip);
     if (clip) {

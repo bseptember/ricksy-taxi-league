@@ -219,7 +219,11 @@ RTL.art = (function (C, m, S) {
   }
 
   /* ray-cast one facing into its atlas cell */
+  const stats = { cells: 0 };
+  let baked1 = 0;                  // facings ray-cast this frame
+  function frameStart() { baked1 = 0; }
   function renderCell(a, dir) {
+    stats.cells++;
     a.done[dir] = 1;
     if (!a.buf || !grid) return;
     const ang = dir * m.TAU / DIRS;
@@ -283,6 +287,21 @@ RTL.art = (function (C, m, S) {
     try { a.g.putImageData(a.id, (dir % 8) * cw, Math.floor(dir / 8) * ch); } catch (e) { /* */ }
   }
 
+  /** idle warm-up: ray-cast the facings not yet cached, within budgetMs (default 2). Returns true while work is left. */
+  function warm(budgetMs) {
+    const t0 = (typeof performance !== "undefined" ? performance.now() : 0), lim = budgetMs == null ? 2 : budgetMs;
+    let left = false;
+    for (const key in atlases) {
+      const a = atlases[key];
+      for (let d = 0; d < DIRS; d++) {
+        if (a.done[d]) continue;
+        if (typeof performance !== "undefined" && performance.now() - t0 >= lim) return true;
+        renderCell(a, d);
+      }
+    }
+    return left;
+  }
+
   /** quantise art px/metre so sprites are baked for a handful of sizes */
   function quantK(k) { return m.clamp(Math.round(k * 2) / 2, 2, 16); }
   function quantSq(sq) { return sq < 0.65 ? 0.5 : 0.8; }
@@ -293,10 +312,32 @@ RTL.art = (function (C, m, S) {
    * {cv, sx, sy, w, h, ax, ay} — (ax, ay) is the ground-centre anchor.
    */
   function taxi(team, k, sq, angle) {
-    const a = getAtlas(team === "orange" ? "orange" : "blue", quantK(k), quantSq(sq));
+    let a = getAtlas(team === "orange" ? "orange" : "blue", quantK(k), quantSq(sq));
     let dir = Math.round(m.mod(angle, m.TAU) / m.TAU * DIRS) % DIRS;
     if (dir < 0) dir += DIRS;
-    if (!a.done[dir]) renderCell(a, dir);
+    if (!a.done[dir]) {
+      /* at most one new facing is ray-cast per frame; the others borrow a cached look (a neighbouring facing, else the
+         same facing at the nearest other zoom) until their turn comes */
+      let ua = null, ud = -1;
+      if (baked1 >= 1) {
+        for (let o = 1; o <= 3 && ud < 0; o++) {
+          const l = (dir + DIRS - o) % DIRS, r = (dir + o) % DIRS;
+          if (a.done[l]) ud = l; else if (a.done[r]) ud = r;
+        }
+        if (ud >= 0) { ua = a; }
+        else {
+          let bd = 1e9;
+          for (const key in atlases) {
+            const c = atlases[key];
+            if (c === a || c.team !== a.team || c.sq !== a.sq || !c.done[dir]) continue;
+            const dk = Math.abs(c.k - a.k);
+            if (dk < bd) { bd = dk; ua = c; ud = dir; }
+          }
+        }
+      }
+      if (ua) { a = ua; dir = ud; }
+      else { renderCell(a, dir); baked1++; }
+    }
     cell.cv = a.cv; cell.sx = (dir % 8) * a.cw; cell.sy = Math.floor(dir / 8) * a.ch;
     cell.w = a.cw; cell.h = a.ch; cell.ax = a.ax; cell.ay = a.ay;
     return cell;
@@ -735,7 +776,7 @@ RTL.art = (function (C, m, S) {
 
   return {
     bake, load, has, get, T,
-    taxi, drawBall, ballOrient, rollBall, quantK,
+    taxi, warm, stats, frameStart, drawBall, ballOrient, rollBall, quantK,
     PITCH_T, PITCH_A, SUR_T, SUR_M, CROWD_T, STAND_DEPTH, BOARD_T, BOARD_ROWS, NET_T, DIRS,
     _atlases: atlases,
   };

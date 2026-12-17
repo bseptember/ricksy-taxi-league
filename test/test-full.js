@@ -374,6 +374,41 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   }
 }
 
+/* frame cost: a taxi facing must never be ray-cast in the middle of a frame once the idle warm-up has run, and
+   text must be one drawImage per string (found on a vivo: 86 drawImage calls a frame, hitching on new facings) */
+{
+  const A = RTL.art;
+  ok(typeof A.warm === "function" && A.stats, "art exposes warm() and stats");
+  if (A.warm && A.stats) {
+    A.taxi("blue", 6, 0.8, 0.1);
+    for (let i = 0; i < 400 && A.warm(50); i++) { /* idle warm-up finishes every facing of every atlas in use */ }
+    const before = A.stats.cells;
+    for (let d = 0; d < A.DIRS; d++) A.taxi("blue", 6, 0.8, d / A.DIRS * Math.PI * 2);
+    ok(A.stats.cells === before, "after warm-up all " + A.DIRS + " facings are cached (cells baked during frames: " + (A.stats.cells - before) + ")");
+  }
+  let calls = 0;
+  const ctxN = { drawImage() { calls++; }, save() {}, restore() {}, fillRect() {}, set globalAlpha(v) {}, get globalAlpha() { return 1; } };
+  RTL.spr.bake();
+  RTL.spr.text(ctxN, "AMANDLA FC SCORES", 4, 4, { color: "#fff", shadow: "#000" });
+  calls = 0;
+  RTL.spr.text(ctxN, "AMANDLA FC SCORES", 4, 4, { color: "#fff", shadow: "#000" });
+  ok(calls <= 1, "a repeated string is one drawImage (" + calls + ")");
+}
+
+/* one frame must not ray-cast more than one new taxi facing (a vivo hitched: 195 cells at ~3 ms in a 14 s match) */
+{
+  const A = RTL.art;
+  if (A.frameStart) {
+    A.frameStart(); A.taxi("orange", 8.5, 0.8, 0); A.warm(1e9);   // a donor zoom that is already fully built
+    A.frameStart();
+    const c0 = A.stats.cells;
+    for (let d = 0; d < A.DIRS; d++) A.taxi("orange", 9, 0.8, d / A.DIRS * Math.PI * 2);
+    ok(A.stats.cells - c0 <= 2, "one frame bakes at most 2 new facings (baked " + (A.stats.cells - c0) + ")");
+    for (let f = 0; f < 120; f++) { A.frameStart(); for (let d = 0; d < A.DIRS; d++) A.taxi("orange", 9, 0.8, d / A.DIRS * Math.PI * 2); }
+    ok(A.stats.cells - c0 >= A.DIRS, "and over later frames every facing still gets built (" + (A.stats.cells - c0) + ")");
+  } else ok(false, "art exposes frameStart()");
+}
+
 console.log("\n==============================");
 console.log(`PASSED: ${passed}  FAILED: ${failed}`);
 if (failed) process.exit(1);
