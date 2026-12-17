@@ -6,7 +6,7 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 
 const FILES = [
-  "01_constants.js", "02_math.js", "03_sprites.js", "04_audio.js",
+  "01_constants.js", "02_math.js", "03_sprites.js", "03b_art.js", "04_audio.js",
   "05_world.js", "06_sim.js", "07_ai.js", "08_events.js",
   "09_render.js", "10_input.js", "11_camera.js", "12_ui.js",
 ];
@@ -34,7 +34,9 @@ function fakeCtx() {
 
 /* ---- minimal DOM stub ---- */
 const listeners = {};
+const pushes = [];
 global.window = {
+  history: { state: null, pushState: (st) => { pushes.push(st); }, go: () => {} },
   addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
   removeEventListener: () => {},
   devicePixelRatio: 2,
@@ -81,12 +83,35 @@ const src = FILES.map((f) => fs.readFileSync(path.join(ROOT, "js_parts", f), "ut
 const RTL = globalThis.RTL;
 console.log("Loaded RTL v" + RTL.VERSION + " with modules:", Object.keys(RTL).join(", "));
 
-/* ---- sprites bake with fake canvas ---- */
+/* ---- fonts + art bake with a fake canvas (no pixel access in node) ---- */
 RTL.spr._makeCanvas = (w, h) => ({ width: w, height: h, getContext: () => fakeCtx() });
 RTL.spr.bake();
-ok(RTL.spr._cache.taxi_blue && RTL.spr._cache.taxi_blue.length === 1, "taxi_blue baked");
-ok(RTL.spr._cache.ball.length === 4, "ball has 4 frames");
-ok(RTL.spr._cache.billboard_shisanyama, "shisanyama billboard baked");
+ok(RTL.spr._cache.font_board && RTL.spr._cache.font_derby && RTL.spr._cache.icons, "bitmap fonts + icon atlas baked");
+{
+  /* DEMOLISHED must not read as OEMOLISHEO: in the display face a D keeps its
+     square stem corners and an O stays round */
+  const dD = RTL.spr.derbyBits("D"), dO = RTL.spr.derbyBits("O");
+  const last = dD.h - 1;
+  ok(dD.bits[0][0] === 1 && dD.bits[last][0] === 1, "display face: D has square stem corners");
+  ok(dO.bits[0][0] === 0 && dO.bits[last][0] === 0, "display face: O stays round");
+  let diff = 0;
+  for (let y = 0; y < dD.h; y++) for (let x = 0; x < dD.w; x++) if (dD.bits[y][x] !== dO.bits[y][x]) diff++;
+  ok(diff >= 6, "display face: D and O differ at both stem corners (" + diff + " px)");
+}
+ok(RTL.spr.measure("GOAL!") > 20 && RTL.spr.measure("GOAL!", "d") > 2 * RTL.spr.measure("GOAL!") - 6, "text measures on the pixel grid");
+{
+  let need = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-+!%./ ";
+  let missing = "";
+  for (const ch of need) if (ch !== " " && !RTL.spr._fonts.b.map[ch]) missing += ch;
+  ok(missing === "", "every character the UI prints has a glyph (missing: '" + missing + "')");
+}
+let artThrew = false;
+try { RTL.art.bake(); } catch (e) { artThrew = true; console.log(e); }
+ok(!artThrew && RTL.art.T.pitch && RTL.art.T.crowd.length === 3 && RTL.art.T.boards, "stadium art bakes (pitch, 3 crowd frames, ad boards)");
+{
+  const sp = RTL.art.taxi("blue", 8.5, 0.8, 0.3), sp2 = RTL.art.taxi("orange", 8.5, 0.8, 2.1);
+  ok(sp.w > 20 && sp.h > 20 && sp2.cv !== undefined, "taxi sprite cells exist for both teams");
+}
 
 /* ---- drawScene with fake ctx ---- */
 const ctx = fakeCtx();
@@ -97,7 +122,7 @@ const cars = [
 ];
 const ball = { x: 34, y: 52.5, z: 2, vx: 0, vy: 0, vz: 0, spin: 0, lastTouch: null, guides: [] };
 const view = {
-  w: 800, h: 600, cam: { ox: 400, oy: 300, zoom: 4, mode: "CAR" },
+  w: 800, h: 600, x0: 0, y0: 0, f: 1, q: 2, cam: { ox: 400, oy: 300, zoom: 4, mode: "CAR", rot: -Math.PI / 4, sq: 0.8 },
   cars, ball, match: { state: "play", score: { blue: 1, orange: 0 }, t: 100 },
   fx: [{ kind: "spark", x: 34, y: 52, z: 1, life: 1, t: 0.2 }],
   camera: { mode: "CAR" }, lightFlicker: 0.7, time: 1.2,
@@ -162,25 +187,177 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   ok(!negThrew, "drawScene survives fx particles at negative coords");
 }
 
-/* ---- full time: main hands the result to the screen that draws it ---- */
+/* ---- TV remotes send keyCode with no `code` ---- */
+{
+  const I = RTL.input;
+  ok(I.keyName({ keyCode: 39, code: "" }) === "ArrowRight" && I.keyName({ keyCode: 13 }) === "Enter" &&
+     I.keyName({ keyCode: 10009 }) === "BrowserBack" && I.keyName({ keyCode: 461 }) === "BrowserBack" &&
+     I.keyName({ keyCode: 8 }) === "Backspace" && I.keyName({ code: "KeyW", keyCode: 87 }) === "KeyW",
+     "keyName maps arrows / Enter / Back from bare keyCodes");
+  I.attach({ addEventListener: () => {}, removeEventListener: () => {} });
+  const kd = listeners.keydown[listeners.keydown.length - 1], ku = listeners.keyup[listeners.keyup.length - 1];
+  kd({ keyCode: 39, preventDefault() {} });
+  const s1 = I.sample({});
+  ku({ keyCode: 39, preventDefault() {} });
+  ok(s1.steer === 1 && I.sample({}).steer === 0, "a remote's right arrow steers (keyCode only)");
+  kd({ keyCode: 13, preventDefault() {} });
+  const s2 = I.sample({});
+  ku({ keyCode: 13, preventDefault() {} });
+  ok(s2.boost === true && s2.shootEdge === true && I.sample({}).boost === false, "OK button = shoot on press, boost while held");
+  I.dispose();
+}
+
+/* ---- main: full time, menus, focus, Back ---- */
 {
   (0, eval)(fs.readFileSync(path.join(ROOT, "js_parts", "13_main.js"), "utf8"));
-  const M = RTL.main;
+  const M = RTL.main, Q = M.QA;
   M.boot();   // stub DOM: gives main its canvas, no rAF loop runs
+  ok(M.S.screen === "menu" && M.S.focus === "playMatch" && Q.match.mode === "attract",
+    "boots straight to a live title with PLAY MATCH focused");
+  const L = Q.layout;
+  ok(L.vw > 0 && L.vh > 0 && L.UW * L.u <= L.vw && L.play.w > 0, "layout: buffer " + L.vw + "x" + L.vh + ", UI grid " + L.UW + "x" + L.UH);
+
+  /* every screen registers its controls, and each has a way out */
+  const ids = () => { Q.draw(); return Q.hits.map((h) => h.action); };
+  const has = (list, want) => want.every((w) => list.indexOf(w) >= 0);
+  Q.frame(16);
+  ok(has(ids(), ["playMatch", "freePlay", "controls", "settings", "home", "toggleSound"]), "title: play, free play, controls, settings, hub link, sound");
+  M.act("playMatch"); Q.frame(32);
+  ok(M.S.screen === "matchSetup" && M.S.focus === "kickoff" &&
+     has(ids(), ["kickoff", "menu", "diff:0", "diff:3", "assisted", "classic"]), "setup: KICK OFF focused (two presses to play), BACK present");
+  ok(Q.backAction() === true && M.S.screen === "menu", "Back closes the setup sheet");
+  M.act("settings"); Q.frame(48);
+  ok(has(ids(), ["toggleSound", "toggleGuides", "cycleCam", "toggleTouch", "menu"]), "settings: four switches + BACK");
+  Q.backAction();
+  M.act("controls"); Q.frame(64);
+  ok(has(ids(), ["menu"]) && Q.backAction() && M.S.screen === "menu", "how-to-play has BACK and closes on Back");
+  ok(Q.backAction() === false, "Back on the title is left to the browser (leaves to the hub)");
+
+  /* one history entry per real press, never from popstate */
+  const press = () => listeners.pointerup.forEach((f) => f({ clientX: -5, clientY: -5 }));
+  const pop = (d) => listeners.popstate.forEach((f) => f({ state: d ? { rtl: d } : null }));
+  pushes.length = 0;
+  press();
+  ok(pushes.length === 0, "no history entry is written on the title");
+  M.act("playMatch"); press(); press();
+  ok(pushes.length === 1 && Q.nav.depth === 1, "a sheet holds exactly one entry however many presses");
+  M.act("kickoff");
+  ok(M.S.screen === "playing" && Q.match.mode === "match", "KICK OFF starts the match");
+  press(); press(); press(); press();
+  ok(pushes.length === 3 && Q.nav.depth === 3, "a run banks up to three entries, one per press");
+  const before = pushes.length;
+  pop(2);
+  ok(M.S.screen === "playing" && M.S.paused === true && pushes.length === before, "Back during a run pauses; popstate writes nothing");
+  pop(1);
+  ok(M.S.screen === "playing" && M.S.paused === false && pushes.length === before, "Back again closes the pause sheet; still in the game");
+  pop(0);
+  ok(M.S.screen === "playing" && M.S.paused === true, "a third Back still lands inside the game");
+  ok(has(ids(), ["resume", "restartMatch", "toggleSound", "quit"]), "pause sheet: resume, restart, sound, quit");
+  M.act("resume");
+
   M.startMatch("match");
-  M.QA.match.score.blue = 2; M.QA.match.score.orange = 1;
-  M.QA.endMatch();
+  ok(Q.match.score.blue === 0 && Q.match.t === RTL.C.MATCH_SECONDS && M.S.screen === "playing", "startMatch resets score and clock");
+  Q.match.score.blue = 2; Q.match.score.orange = 1;
+  Q.endMatch();
   ok(M.S.screen === "fulltime" && M.S.fullTime && M.S.fullTime.verdict === "YOU WIN", "endMatch puts the full-time result on the session");
   ok(M.S.stats.conceded === 1 && M.S.fullTime.lines.some((l) => l.indexOf("POSSESSION") === 0), "conceded counted from 0, possession labelled as such");
+  ok(M.S.focus === "rematch", "full time: REMATCH is focused (retry in one press)");
   const acts = [];
   let ftThrew = false;
   try {
-    RTL.ui.drawMenu(fakeCtx(), { w: 780, h: 1688, time: 1 }, M.S, { add: (x, y, w, h, a) => acts.push(a) });
+    RTL.ui.drawMenu(fakeCtx(), { w: 180, h: 400, time: 1 }, M.S, { add: (x, y, w, h, a) => acts.push(a) });
+    RTL.ui.drawMenu(fakeCtx(), { w: 387, h: 152, time: 1 }, M.S, { add: () => {} });
   } catch (e) { ftThrew = true; console.log(e); }
   ok(!ftThrew && acts.indexOf("rematch") >= 0 && acts.indexOf("menu") >= 0, "full-time screen draws with REMATCH + MENU tap targets");
+  ok(M.S.fullTime.lines.slice(1).every((l) => /^GOALS /.test(l) || RTL.ui.parseStat(l)), "every stat line parses into the table");
   let noFtThrew = false;
-  try { RTL.ui.drawMenu(fakeCtx(), { w: 780, h: 1688, time: 1 }, { screen: "fulltime" }, { add: () => {} }); } catch (e) { noFtThrew = true; }
+  try { RTL.ui.drawMenu(fakeCtx(), { w: 180, h: 400, time: 1 }, { screen: "fulltime" }, { add: () => {} }); } catch (e) { noFtThrew = true; console.log(e); }
   ok(!noFtThrew, "full-time screen without a result does not throw");
+  M.act("rematch");
+  ok(M.S.screen === "playing" && Q.match.score.blue === 0, "REMATCH restarts at once");
+
+  /* a loss is recorded as a loss; save format keeps its keys */
+  Q.match.score.blue = 0; Q.match.score.orange = 3;
+  let saved = null;
+  global.localStorage.setItem = (k, v) => { saved = { k, v: JSON.parse(v) }; };
+  Q.endMatch();
+  ok(M.S.fullTime.verdict === "YOU LOSE" && M.S.stats.losses === 1 && M.S.stats.form.slice(-2) === "WL", "a defeat lands as YOU LOSE and joins the form line");
+  ok(saved && saved.k === RTL.C.SAVE_KEY &&
+     ["muted", "guides", "defaultCam", "difficulty", "assisted", "stats", "forceTouch"].every((k) => k in saved.v) &&
+     Object.keys(saved.v).length === 7, "save key and format unchanged");
+  ok(Q.backAction() && M.S.screen === "menu", "Back on full time returns to the title");
+
+  /* HUD draws in every layout without throwing */
+  M.startMatch("match");
+  let hudThrew = false;
+  try {
+    for (const sz of [[390, 844], [844, 390], [774, 304], [1280, 720], [1920, 1080]]) {
+      window.innerWidth = sz[0]; window.innerHeight = sz[1];
+      Q.resize(); Q.frame(1000 + sz[0]); Q.draw();
+    }
+  } catch (e) { hudThrew = true; console.log(e); }
+  ok(!hudThrew, "match HUD draws at phone upright, sideways, 774x304, 720p and 1080p");
+  {
+    window.innerWidth = 1280; window.innerHeight = 720; window.devicePixelRatio = 1; Q.resize();
+    const L2 = Q.layout;
+    ok(L2.safe.l >= Math.floor(L2.UW * 0.05) && L2.safe.t >= Math.floor(L2.UH * 0.05), "big screens keep a 5% title-safe margin");
+  }
+
+  /* TV remote: arrows + OK reach every control on every screen, at 720p and
+     1080p, and nothing a remote can focus sits in the outer 5% */
+  {
+    const key = (kc) => listeners.keydown.forEach((f) => f({ keyCode: kc, preventDefault() {} }));
+    const screens = [
+      ["title", () => { M.act("menu"); }],
+      ["setup", () => { M.act("menu"); M.act("playMatch"); }],
+      ["settings", () => { M.act("menu"); M.act("settings"); }],
+      ["how to play", () => { M.act("menu"); M.act("controls"); }],
+      ["pause", () => { M.startMatch("match"); M.act("pause"); }],
+      ["full time", () => { M.startMatch("match"); Q.endMatch(); }],
+    ];
+    let tick = 5000;
+    for (const sz of [[1280, 720], [1920, 1080]]) {
+      window.innerWidth = sz[0]; window.innerHeight = sz[1]; window.devicePixelRatio = 1; Q.resize();
+      const L3 = Q.layout;
+      const lost = [], edge = [];
+      for (const [name, go] of screens) {
+        go(); Q.frame(tick += 16);
+        const items = Q.hits.filter((h) => !h.noFocus);
+        const start = M.S.focus;
+        const seen = {}; seen[start] = true;
+        const queue = [start];
+        while (queue.length) {
+          const id = queue.shift();
+          for (const kc of [37, 38, 39, 40]) {
+            M.S.focus = id; key(kc);
+            if (!seen[M.S.focus]) { seen[M.S.focus] = true; queue.push(M.S.focus); }
+          }
+        }
+        M.S.focus = start;
+        for (const it of items) {
+          if (!seen[it.id]) lost.push(name + ":" + it.id);
+          if (it.x < L3.UW * 0.05 - 0.5 || it.y < L3.UH * 0.05 - 0.5 ||
+              it.x + it.w > L3.UW * 0.95 + 0.5 || it.y + it.h > L3.UH * 0.95 + 0.5) edge.push(name + ":" + it.id);
+        }
+        if (!items.length || !start) lost.push(name + ":(nothing focused)");
+      }
+      ok(lost.length === 0, sz.join("x") + ": every control is reachable with arrows" + (lost.length ? " -> " + lost.join(", ") : ""));
+      ok(edge.length === 0, sz.join("x") + ": no control in the outer 5%" + (edge.length ? " -> " + edge.join(", ") : ""));
+    }
+    /* OK presses the focused control; Back (10009) closes a sheet */
+    M.act("menu"); Q.frame(tick += 16);
+    key(13); Q.frame(tick += 16);
+    ok(M.S.screen === "matchSetup", "OK on the title opens the setup sheet");
+    key(10009);
+    ok(M.S.screen === "menu", "the remote's Back key closes it");
+    Q.frame(tick += 16); key(13); Q.frame(tick += 16); key(13);
+    ok(M.S.screen === "playing" && Q.match.mode === "match", "OK, OK from the title is a match");
+    key(10009);
+    ok(M.S.paused === true, "Back during play pauses");
+    key(8);
+    ok(M.S.paused === false, "Backspace resumes");
+    M.act("menu");
+  }
 }
 
 console.log("\n==============================");
