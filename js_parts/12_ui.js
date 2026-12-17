@@ -515,7 +515,10 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       if (match.overtime) tx(ctx, "GOLDEN GOAL", P.x + P.w / 2, P.y + 4, T.yellow, "center", { shadow: T.ink });
     } else if (L.deck === "bottom" && L.scoreBox) {
       const r = L.scoreBox;
-      bugRow(ctx, r.x, r.y + Math.max(0, Math.floor((r.h - 16) / 2)), match, ui, v.time, r.w);
+      /* the sound button joins the full-screen one on the pause sheet: keep the bug clear of both */
+      const cb = L.fs && ui.fsShown ? cornerBox(L, ui) : null;
+      const room = cb ? Math.max(40, cb.x - 3 - r.x) : r.w;
+      bugRow(ctx, r.x, r.y + Math.max(0, Math.floor((r.h - 16) / 2)), match, ui, v.time, Math.min(r.w, room));
       if (match.overtime) tx(ctx, "GOLDEN GOAL", P.x + P.w / 2, P.y + 4, T.yellow, "center", { shadow: T.ink });
     } else {
       const b = bugRow(ctx, L.safe.l, L.safe.t, match, ui, v.time, 0);

@@ -11,6 +11,7 @@
 
 RTL.camera = (function (C, m) {
   let switchCd = 0;
+  const CORNER_PULL = 9;   // metres the CAR cam's look point keeps from the touchlines and goal lines, in an upright (taller than wide) view
 
   function preset(modeName) {
     if (modeName === "BALL") return C.BALL_CAM;
@@ -116,6 +117,12 @@ RTL.camera = (function (C, m) {
       }
       lookX = target.x + Math.cos(hd) * la + bx;
       lookY = target.y + Math.sin(hd) * la + by;
+      /* keep the view on the pitch: near a corner the look point is pulled
+         inwards so the frame is not mostly stand, road and sky (view only, upright views) */
+      if (view.h > view.w * 1.1) {
+        lookX = m.clamp(lookX, CORNER_PULL, C.PITCH_W - CORNER_PULL);
+        lookY = m.clamp(lookY, CORNER_PULL, C.PITCH_H - CORNER_PULL);
+      }
       lookZ = 1 + Math.min(2, target.z);
       anchorY = view.h * (p.anchorY || 0.6);
       const adapt = m.clamp(view.w / (p.refW || 1264), 0.55, 1.6);
