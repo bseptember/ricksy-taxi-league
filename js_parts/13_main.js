@@ -244,10 +244,12 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     const toU = function (v) { return Math.round(v / up); };
     /* safe area: notch insets on phones, 5% title-safe on big screens */
     const tv = !touch;
-    L.safe.t = Math.max(toU(ins.t) + 3, tv ? Math.round(L.UH * 0.05) : 0);
-    L.safe.b = Math.max(toU(ins.b) + 3, tv ? Math.round(L.UH * 0.05) : 0);
-    L.safe.l = Math.max(toU(ins.l) + 3, tv ? Math.round(L.UW * 0.05) : 0);
-    L.safe.r = Math.max(toU(ins.r) + 3, tv ? Math.round(L.UW * 0.05) : 0);
+    /* 5% of the SCREEN (not the buffer, which can overhang it), rounded up, plus one unit for the overhang */
+    const tvH = Math.ceil(cssH * 0.05 / up) + 1, tvW = Math.ceil(cssW * 0.05 / up) + 1;
+    L.safe.t = Math.max(toU(ins.t) + 3, tv ? tvH : 0);
+    L.safe.b = Math.max(toU(ins.b) + 3, tv ? tvH : 0);
+    L.safe.l = Math.max(toU(ins.l) + 3, tv ? tvW : 0);
+    L.safe.r = Math.max(toU(ins.r) + 3, tv ? tvW : 0);
     const LP = toU(lp), RP = toU(rp), BP = toU(bp), TP = toU(tp);
     L.playU = rectU(LP, TP, L.UW - LP - RP, L.UH - TP - BP);
     L.play.x = L.playU.x * L.u; L.play.y = L.playU.y * L.u;
@@ -906,6 +908,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       const d = along + across * 2.5;
       if (d < bestD) { bestD = d; best = it; }
     }
+    /* nothing further that way (HOME / MUTE sit alone at the edge): Up or Down wraps back to the first control */
+    if (!best && dy !== 0 && items[0] !== cur) best = items[0];
     if (best) { S.focus = best.id; audio.play("ui_move"); }
   }
   function onKey(e) {

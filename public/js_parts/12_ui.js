@@ -771,12 +771,22 @@ RTL.ui = (function (C, m, spr, render, input, events) {
 
   function paused(ctx, v, ui, hit) {
     const L = layoutOf(v), bh = pressH(L);
-    const s = sheet(ctx, L, 160, 20 + 4 * (bh + 3) + 5, "PAUSED");
+    /* a short sideways phone cannot stack four 44 px buttons: use two columns */
+    const two = L.UH - L.safe.t - L.safe.b < 20 + 4 * (bh + 3) + 5 && L.UW >= 260;
+    const s = sheet(ctx, L, two ? 250 : 160, two ? 20 + 2 * (bh + 3) + 5 : 20 + 4 * (bh + 3) + 5, "PAUSED");
     let y = s.cy;
-    button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESUME", "resume", { primary: true }); y += bh + 3;
-    button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESTART MATCH", "restartMatch"); y += bh + 3;
-    button(ctx, hit, ui, s.cx, y, s.cw, bh, "SOUND", "toggleSound", { value: ui.muted ? "OFF" : "ON", lamp: !ui.muted }); y += bh + 3;
-    button(ctx, hit, ui, s.cx, y, s.cw, bh, "QUIT TO MENU", "quit", { icon: "left" });
+    if (two) {
+      const cw = Math.floor((s.cw - 3) / 2), x2 = s.cx + cw + 3;
+      button(ctx, hit, ui, s.cx, y, cw, bh, "RESUME", "resume", { primary: true });
+      button(ctx, hit, ui, x2, y, s.cw - cw - 3, bh, "RESTART", "restartMatch"); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, cw, bh, "SOUND", "toggleSound", { value: ui.muted ? "OFF" : "ON", lamp: !ui.muted });
+      button(ctx, hit, ui, x2, y, s.cw - cw - 3, bh, "QUIT", "quit", { icon: "left" });
+    } else {
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESUME", "resume", { primary: true }); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESTART MATCH", "restartMatch"); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "SOUND", "toggleSound", { value: ui.muted ? "OFF" : "ON", lamp: !ui.muted }); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "QUIT TO MENU", "quit", { icon: "left" });
+    }
     if (L.fs && ui.fsShown) cornerButtons(ctx, L, ui, hit, false);
   }
 
