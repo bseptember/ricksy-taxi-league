@@ -819,9 +819,12 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   function navWant() { return S.screen === "menu" || S.screen === "boot" ? 0 : S.screen === "playing" ? 3 : 1; }
   function navArm() {
     try {
-      if (nav.ignore > 0 || nav.depth >= navWant()) return;
-      window.history.pushState({ rtl: nav.depth + 1 }, "");
-      nav.depth++;
+      if (nav.ignore > 0) return;
+      /* one real press may write all the entries it wants (Chrome counts the press, not the entries) */
+      while (nav.depth < navWant()) {
+        window.history.pushState({ rtl: nav.depth + 1 }, "");
+        nav.depth++;
+      }
     } catch (e) { /* history unavailable: Back simply leaves */ }
   }
   function navDrop() {

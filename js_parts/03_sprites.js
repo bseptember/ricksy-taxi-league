@@ -200,6 +200,8 @@ RTL.spr = (function (C, m) {
       bG[k] = toBits(G[k]);
       dG[k] = derby(bG[k]);
     }
+    /* small text only: a slashed zero, so "W0 D1 L0" never reads as "WO D1 LO" (the big score digits stay plain) */
+    bG["0"] = toBits(ZERO_SLASHED);
     for (const k in ICON) iG[k] = toBits(ICON[k]);
     buildFont(FONTS.b, bG);
     buildFont(FONTS.d, dG);
@@ -302,7 +304,8 @@ RTL.spr = (function (C, m) {
   function iconW(name) { const gl = FONTS.i.map[name]; return gl ? gl.w : 0; }
 
   /** raw glyph bits (art module paints banners / boards with them) */
-  function glyphBits(ch) { return G[ch] ? toBits(G[ch]) : null; }
+  const ZERO_SLASHED = ".###./#..##/#.#.#/#.#.#/##..#/#...#/.###.";
+  function glyphBits(ch) { return ch === "0" ? toBits(ZERO_SLASHED) : G[ch] ? toBits(G[ch]) : null; }
   /** the same glyph in the display face (tests read letter shapes from it) */
   function derbyBits(ch) { return G[ch] ? derby(toBits(G[ch])) : null; }
 

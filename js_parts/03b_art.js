@@ -316,7 +316,7 @@ RTL.art = (function (C, m, S) {
   const ballCv = {};
   const BALL_COL = {
     lit: packHex("#ffffff"), base: packHex("#e9ebe2"), shade: packHex("#aab3c2"), deep: packHex("#727d90"),
-    pat: packHex("#141a24"), patLit: packHex("#2c3648"), out: packHex("#070a10"),
+    pat: packHex("#141a24"), patLit: packHex("#2c3648"), out: packHex("#070a10"), rim: packHex("#f4f1e4"),
   };
   /** identity orientation; main rolls it with rollBall() */
   function ballOrient() { return [1, 0, 0, 0, 1, 0, 0, 0, 1]; }
@@ -337,7 +337,7 @@ RTL.art = (function (C, m, S) {
    */
   function drawBall(ctx, cx, cy, r, M, rot, sq, sy) {
     const ri = Math.max(2, Math.round(r));
-    const d = ri * 2 + 3;
+    const d = ri * 2 + 5;
     let e = ballCv[d];
     if (!e) {
       const cv = S.mk(d, d), g = S.ctxOf(cv);
@@ -357,7 +357,8 @@ RTL.art = (function (C, m, S) {
           const ux = (px - c0) / rr, uy = (py - c0) / rr;
           const q = ux * ux + uy * uy;
           if (q > 1) {
-            buf[o] = q < (1 + 1.6 / rr) * (1 + 1.6 / rr) ? BALL_COL.out : 0;
+            /* dark outline, then a pale rim outside it: reads on green, on stands and on the dark roads */
+            buf[o] = q < (1 + 1.6 / rr) * (1 + 1.6 / rr) ? BALL_COL.out : q < (1 + 2.7 / rr) * (1 + 2.7 / rr) ? BALL_COL.rim : 0;
             continue;
           }
           const uz = Math.sqrt(1 - q);

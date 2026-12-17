@@ -392,10 +392,13 @@ RTL.render = (function (C, m, W, S, A) {
     proj(car.x - hx * 0.9 + wx * 0.85, car.y - hy * 0.9 + wy * 0.85, 0, P); ctx.lineTo(P.x, P.y);
     ctx.closePath(); ctx.fill();
   }
+  /* drawn ball radius in picture pixels. Never under 4.5 (a ball of about 14 CSS px with its rim on a phone), even
+     with the camera at its widest; the physics radius is untouched */
+  function ballDrawR(k) { return Math.max(4.5, C.BALL_DRAW_RADIUS * k); }
   function ballShadows(ctx, view) {
     const b = view.ball, lit = view.lightFlicker == null ? 1 : view.lightFlicker;
     const z = Math.max(0, b.z - C.BALL_RADIUS);
-    const r = C.BALL_DRAW_RADIUS * rc.k;
+    const r = ballDrawR(rc.k);
     const n = view.q > 0 ? 4 : 0;
     ctx.fillStyle = "rgba(4,10,8," + (0.17 * lit + 0.03).toFixed(3) + ")";
     for (let i = 0; i < n; i++) {
@@ -454,7 +457,7 @@ RTL.render = (function (C, m, W, S, A) {
   function drawBall(ctx, view) {
     const b = view.ball, k = rc.k;
     const lift = C.BALL_DRAW_RADIUS - C.BALL_RADIUS;
-    const r = Math.max(2.5, C.BALL_DRAW_RADIUS * k);
+    const r = ballDrawR(k);
     /* trail: hotter with speed */
     const tr = view.trail;
     if (tr && view.q > 0) {
@@ -651,5 +654,5 @@ RTL.render = (function (C, m, W, S, A) {
     return { pd: pd, artCss: artCss, vw: vw, vh: vh, u: u, pixelScale: pd, cssW: cssW, cssH: cssH, camDpr: camDpr };
   }
 
-  return { drawScene, pickSizes, toScreen, artK, MASTS };
+  return { drawScene, pickSizes, toScreen, artK, MASTS, ballDrawR };
 })(RTL.C, RTL.mathx, RTL.world, RTL.spr, RTL.art);

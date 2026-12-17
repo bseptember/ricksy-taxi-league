@@ -98,6 +98,18 @@ ok(RTL.spr._cache.font_board && RTL.spr._cache.font_derby && RTL.spr._cache.icon
   for (let y = 0; y < dD.h; y++) for (let x = 0; x < dD.w; x++) if (dD.bits[y][x] !== dO.bits[y][x]) diff++;
   ok(diff >= 6, "display face: D and O differ at both stem corners (" + diff + " px)");
 }
+{
+  /* W0 D1 L0 must not read as WO D1 LO: the zero has a slash, the O does not */
+  const a = RTL.spr.glyphBits("0"), b = RTL.spr.glyphBits("O");
+  ok(JSON.stringify(a.bits || a) !== JSON.stringify(b.bits || b), "scoreboard face: 0 and O are different shapes");
+  const c = RTL.spr.derbyBits("0"), d = RTL.spr.derbyBits("O");
+  ok(JSON.stringify(c.bits) === JSON.stringify(d.bits), "display face (big score digits): the plain 0 is kept");
+}
+{
+  /* the ball stays at least 12 picture pixels wide (with its rim) however far the camera pulls out; physics radius untouched */
+  const wide = 2 * RTL.render.ballDrawR(0.05) + 5;
+  ok(wide >= 12 && RTL.C.BALL_RADIUS === 0.35, "ball is at least 12 px at the widest camera (" + wide + " px), hit size unchanged");
+}
 ok(RTL.spr.measure("GOAL!") > 20 && RTL.spr.measure("GOAL!", "d") > 2 * RTL.spr.measure("GOAL!") - 6, "text measures on the pixel grid");
 {
   let need = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:-+!%./ ";
@@ -243,7 +255,9 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   ok(pushes.length === 1 && Q.nav.depth === 1, "a sheet holds exactly one entry however many presses");
   M.act("kickoff");
   ok(M.S.screen === "playing" && Q.match.mode === "match", "KICK OFF starts the match");
-  press(); press(); press(); press();
+  press();
+  ok(Q.nav.depth === 3, "ONE press in a run banks all three entries, so Back x3 with no touch stays on the site");
+  press(); press(); press();
   ok(pushes.length === 3 && Q.nav.depth === 3, "a run banks up to three entries, one per press");
   const before = pushes.length;
   pop(2);

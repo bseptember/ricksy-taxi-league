@@ -39,7 +39,7 @@ function run(opts) {
   const kick = () => { sim.kickoff(match, cars, ball); const pose = events.kickoffPose(match); for (const p of pose.cars) { const c = cars.find((x) => x.id === p.id); if (c) { c.x = p.x; c.y = p.y; c.heading = p.heading; } } ball.x = pose.ball.x; ball.y = pose.ball.y; ball.z = C.BALL_RADIUS; ball.vx = ball.vy = ball.vz = 0; };
   kick();
   const run = { frozen: 0, ballPin: 0, aiStuck: 0, pushed: 0, pair: 0 }, best = { frozen: 0, ballPin: 0, aiStuck: 0, pushed: 0, pair: 0 };
-  const where = {};
+  const where = {}; let topP = 0, topA = 0;
   const dt = 1 / 60;
   let corner = CORNERS[(seed >> 1) % 4];
   for (let i = 0; i < 60 * (310 + 70 + 30); i++) {
@@ -63,6 +63,7 @@ function run(opts) {
     sim.step(match, cars, ball, { P1: p1, AI: inp.AI }, dt, rng);
     if (match.state !== "play") { for (const k in run) run[k] = 0; continue; }
     const sp = (o) => Math.hypot(o.vx, o.vy);
+    topP = Math.max(topP, sp(cars[0])); topA = Math.max(topA, sp(cars[1]));
     const [a, b] = cars, bs = sp(ball);
     const aS = sp(a) < 0.6 && !a.demo.active, bS = sp(b) < 0.6 && !b.demo.active;
     const tick = (k, on) => { if (on) { run[k] += dt; if (run[k] > best[k]) { best[k] = run[k]; where[k] = { t: +T.toFixed(1), ball: [+ball.x.toFixed(1), +ball.y.toFixed(1)], p1: [+a.x.toFixed(1), +a.y.toFixed(1)], ai: [+b.x.toFixed(1), +b.y.toFixed(1)] }; } } else run[k] = 0; };
@@ -73,21 +74,21 @@ function run(opts) {
     tick("aiStuck", bS && Math.abs(inp.AI.throttle) > 0.5);
     tick("pushed", aS && (pmode === "forward" || pmode === "corner" || pmode === "ball" || pmode === "carry" || pmode === "fixedup"));
   }
-  return { best, where, score: match.score, seconds: +T.toFixed(0) };
+  return { best, where, score: match.score, seconds: +T.toFixed(0), topP, topA };
 }
 
 if (require.main === module) {
   const N = +process.argv[2] || 40;
   const modes = process.env.MODES ? process.env.MODES.split(",") : ["ai", "idle", "forward", "corner", "ball"];
   const worst = { frozen: 0, ballPin: 0, aiStuck: 0, pushed: 0, pair: 0 }, who = {};
-  let n = 0;
+  let n = 0, TP = 0, TA = 0;
   for (let s = 1; s <= N; s++) {
     const pmode = modes[s % modes.length], diff = s % 4;
     const r = run({ seed: 1000 + s * 37, diff, pmode });
-    n++;
+    n++; TP = Math.max(TP, r.topP); TA = Math.max(TA, r.topA);
     for (const k in worst) if (r.best[k] > worst[k]) { worst[k] = r.best[k]; who[k] = { seed: 1000 + s * 37, diff, pmode, at: r.where[k] }; }
   }
   const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, +v.toFixed(1)]));
-  console.log(JSON.stringify({ matches: n, longestSeconds: round(worst), worstCase: who }, null, 1));
+  console.log(JSON.stringify({ matches: n, longestSeconds: round(worst), topSpeedKmh: { p1: Math.round(TP * 3.6), ai: Math.round(TA * 3.6) }, worstCase: who }, null, 1));
 }
 module.exports = { run };
