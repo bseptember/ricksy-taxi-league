@@ -127,6 +127,21 @@ const RTL = {
     pitchShadow: "rgba(20,10,40,.25)",
   };
 
+
+  /* ---- Broadcast palette (polish 12-17: floodlit 16-bit TV look) ----
+     Presentation only. Nothing in sim/ai reads these. */
+  C.TV = {
+    ink: "#0b0f18", plate: "#141c2b", plate2: "#1f2a3d", steel: "#2a3446", edge: "#3c4a61",
+    paper: "#f4f1e4", dim: "#9fb0c6", mute: "#6a7b93",
+    yellow: "#ffd23f", yellowDk: "#b8860b", red: "#e5383b", redDk: "#8f1d22", green: "#3ddc6b", greenDk: "#1c7a3a",
+    blue: "#2f8fff", blueDk: "#16498f", blueLt: "#9cd0ff",
+    orange: "#ff8a1f", orangeDk: "#a8480f", orangeLt: "#ffc58a",
+    lamp: "#fff3c4", night: "#0e1420",
+  };
+  C.TEAM_CODE = { blue: "AMA", orange: "IBH" };   // score-bug codes for AMANDLA FC / IBHOKISI FC
+  C.ART_PX_PER_M = 8.5;           // target art pixels per metre at base camera zoom
+  C.BALL_DRAW_RADIUS = 0.62;      // drawn ball radius (m); physics radius is BALL_RADIUS
+
   /* ---- Billboards (original fake SA brands, cheeky not real) ---- */
   C.BILLBOARDS = [
     { name: "billboard_fontooweb", text: "FONTOOWEB" },

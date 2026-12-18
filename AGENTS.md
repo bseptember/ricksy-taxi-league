@@ -12,8 +12,10 @@ the code and fix the docs.
 
 ## Architecture invariants (do not break)
 
-1. **No build step.** Plain ES2020 files in `js_parts/` loaded in numeric order by
-   `public/index.html`. No npm, no bundler, no framework.
+1. **No build step.** Plain script files in `js_parts/` loaded in numeric order by
+   `public/index.html`. No npm, no bundler, no framework. The owner's TV runs
+   Chrome 63: no `?.`, `??`, bare `catch {}`; in CSS no `clamp()`, `min()`/`max()`,
+   `aspect-ratio`, `inset`, flex `gap`. `test/test-compat.js` enforces it.
 2. **One namespace.** Every module attaches to the global `RTL` object
    (`RTL.sim`, `RTL.ai`, `RTL.render`, ...). No import/export syntax.
 3. **The contract is frozen.** Entity shapes and module APIs live in
@@ -34,9 +36,11 @@ the code and fix the docs.
 
 ```bash
 cd /c/Projects/ricksy-taxi-league
-node test/test-headless.js   # must be 31 PASS / 0 FAIL
-node test/test-full.js       # must be 16 PASS / 0 FAIL
+node test/test-headless.js   # must be 40 PASS / 0 FAIL
+node test/test-full.js       # must be 60 PASS / 0 FAIL
+node test/test-audio.js      # must be 98 PASS / 0 FAIL
 cp js_parts/*.js public/js_parts/   # sync before browser testing
+node test/test-compat.js     # Chrome 63 lint + public/js_parts in sync, 0 FAIL
 ```
 
 Serve `public/` with any static server for browser checks. The headless tests
@@ -45,10 +49,13 @@ headless tests to cover it.
 
 ## Sprite/render rules
 
-- Sprites are string maps in `03_sprites.js`; palette chars map through `PAL`.
-  `sprScale(cam, k)` converts metres→pixel scale — do not hardcode pixel sizes
-  in render; derive from camera zoom so zoom changes stay coherent.
-- `09_render.js` draws NO text (UI module owns all text).
+- `03_sprites.js` holds the two bitmap fonts and the icons; `03b_art.js` bakes
+  every picture in code (no image files). The scene is drawn into a low-res
+  buffer sized by `render.pickSizes()`; derive sizes from camera zoom, never
+  hardcode them, so zoom changes stay coherent.
+- `09_render.js` draws NO text (UI module owns all text, on the UI pixel grid).
+- Back handling lives in `13_main.js`: a history entry is written only on a real
+  press (`pointerup`/`keydown`), one per press, never inside `popstate`.
 - Performance: no ctx.shadowBlur, no per-frame allocations in hot loops.
 
 ## Git

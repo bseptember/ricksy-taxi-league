@@ -1,384 +1,939 @@
 /* ==========================================================================
    RICKSY TAXI LEAGUE — 12_ui.js
-   Canvas HUD + pixel font text + DOM touch overlay + menus.
-   Desktop and mobile get the same layouts scaled by view.
-   Text rendering helper: pixel-look via monospace font, imageSmoothing off.
+   Everything that is lettering: the TV score bug, lower-third banners,
+   countdown, title, sheets, the full-time card and the touch deck.
+
+   All of it is drawn on the "UI pixel" grid main sets up (ctx is already
+   scaled), with the two bitmap fonts from RTL.spr. No canvas fillText, no
+   web fonts: every dot lands on the grid.
+
+   Presses: each control registers a hit rect with main (hit.add); main owns
+   focus, press state and the actions.
    ========================================================================== */
 "use strict";
 
-RTL.ui = (function (C, m) {
-  const FONT = '"Press Start 2P", monospace';
+RTL.ui = (function (C, m, spr, render, input, events) {
+  const T = C.TV;
+  const TEAM = {
+    blue: { name: events.BLUE_NAME, code: C.TEAM_CODE.blue, c: T.blue, dk: T.blueDk, lt: T.blueLt },
+    orange: { name: events.ORANGE_NAME, code: C.TEAM_CODE.orange, c: T.orange, dk: T.orangeDk, lt: T.orangeLt },
+  };
 
-  /* ---------- text helpers ---------- */
-  function text(ctx, str, x, y, size, color, align, alpha) {
-    ctx.save();
-    ctx.globalAlpha = alpha == null ? 1 : alpha;
-    ctx.font = size + "px " + FONT;
-    ctx.textAlign = align || "left";
-    ctx.textBaseline = "top";
-    ctx.fillStyle = color || C.COLORS.uiInk;
-    ctx.fillText(str, Math.round(x), Math.round(y));
-    ctx.restore();
+  /* ---------------- primitives ---------------- */
+  function fill(ctx, x, y, w, h, c) {
+    if (w <= 0 || h <= 0) return;
+    ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
   }
-  function textShadow(ctx, str, x, y, size, color, align, shadow) {
-    text(ctx, str, x + 2, y + 2, size, shadow || "rgba(0,0,0,.6)", align);
-    text(ctx, str, x, y, size, color, align);
+  function shade(ctx, x, y, w, h, a) {
+    ctx.globalAlpha = a; fill(ctx, x, y, w, h, T.ink); ctx.globalAlpha = 1;
   }
-  /* canvas px per CSS px (1 on desktop, 2 on most phones) */
-  function cssScale(ctx) {
-    const c = ctx.canvas;
-    return c && c.clientWidth ? c.width / c.clientWidth : 1;
+  /* chunky slab: notched corners, top light, bottom shade */
+  function slab(ctx, x, y, w, h, c, hi, lo) {
+    fill(ctx, x + 1, y, w - 2, h, c); fill(ctx, x, y + 1, w, h - 2, c);
+    if (hi) fill(ctx, x + 1, y, w - 2, 1, hi);
+    if (lo) fill(ctx, x + 1, y + h - 1, w - 2, 1, lo);
   }
-  /* in-match text scale: never below one CSS px per unit, so phone text is
-     not half-size on a 2x canvas */
-  function hudK(ctx, w) { return Math.max(cssScale(ctx), w / 1300); }
-
-  /* ---------- panels ---------- */
-  function panel(ctx, x, y, w, h, opts) {
-    const o = opts || {};
-    ctx.save();
-    ctx.fillStyle = o.bg || C.COLORS.uiPanel;
-    ctx.globalAlpha = o.alpha == null ? 0.92 : o.alpha;
-    /* pixel-corner rect */
-    const c = 6;
-    ctx.beginPath();
-    ctx.moveTo(x + c, y);
-    ctx.lineTo(x + w - c, y);
-    ctx.lineTo(x + w, y + c);
-    ctx.lineTo(x + w, y + h - c);
-    ctx.lineTo(x + w - c, y + h);
-    ctx.lineTo(x + c, y + h);
-    ctx.lineTo(x, y + h - c);
-    ctx.lineTo(x, y + c);
-    ctx.closePath();
-    ctx.fill();
-    if (o.border !== false) {
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = o.borderColor || "rgba(255,255,255,.18)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+  function drop(ctx, x, y, w, h) {
+    ctx.globalAlpha = 0.5; fill(ctx, x + 1, y + 2, w, h - 1, T.ink); ctx.globalAlpha = 1;
+  }
+  function frame(ctx, x, y, w, h, c) {
+    fill(ctx, x, y, w, 1, c); fill(ctx, x, y + h - 1, w, 1, c);
+    fill(ctx, x, y + 1, 1, h - 2, c); fill(ctx, x + w - 1, y + 1, 1, h - 2, c);
+  }
+  /* parallelogram leaning right (broadcast wipe shape), stepped every 2 rows */
+  function slant(ctx, x, y, w, h, c) {
+    ctx.fillStyle = c;
+    for (let r = 0; r < h; r += 2) {
+      const off = ((h - 2 - r) >> 2);
+      ctx.fillRect(Math.round(x + off), Math.round(y + r), Math.round(w), Math.min(2, h - r));
     }
-    ctx.restore();
   }
-
-  function button(ctx, str, x, y, w, h, focused, opts) {
-    const o = opts || {};
-    /* POP-ART BUTTONS: chunky offset shadow slab, hot fill, thick border.
-       Focused = sunshine yellow w/ magenta border; idle = deep purple w/ cyan edge. */
-    const c = 6;
-    const slab = (px, py, bg, border, lw) => {
-      ctx.save();
-      ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.moveTo(px + c, py); ctx.lineTo(px + w - c, py);
-      ctx.lineTo(px + w, py + c); ctx.lineTo(px + w, py + h - c);
-      ctx.lineTo(px + w - c, py + h); ctx.lineTo(px + c, py + h);
-      ctx.lineTo(px, py + h - c); ctx.lineTo(px, py + c);
-      ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = border; ctx.lineWidth = lw; ctx.stroke();
-      ctx.restore();
-    };
-    /* drop slab (offset shadow — pop poster depth, no blur) */
-    slab(x + 4, y + 5, "rgba(10,6,26,.9)", "rgba(10,6,26,.9)", 2);
-    slab(x, y,
-      focused ? (o.focusBg || C.COLORS.accent) : (o.bg || C.COLORS.uiPanel),
-      focused ? (C.COLORS.danger || "#ff4a6a") : "rgba(63,167,255,.75)",
-      focused ? 3 : 2);
-    textShadow(ctx, str, x + w / 2, y + h / 2 - o.size / 2, o.size || 10,
-      focused ? "#1a0f3a" : "#ffffff", "center");
+  /* one reused options record: the HUD prints text every frame */
+  const TXO = { color: null, align: null, font: null, scale: 0, shadow: null, alpha: null, slant: 0 };
+  const NOOPT = {}, O_D = { font: "d" }, O_SH_BLUE = { shadow: T.blueDk };
+  function tx(ctx, str, x, y, color, align, o) {
+    const q = o || NOOPT;
+    TXO.color = color; TXO.align = align; TXO.font = q.font; TXO.scale = q.scale;
+    TXO.shadow = q.shadow; TXO.alpha = q.alpha; TXO.slant = q.slant;
+    return spr.text(ctx, str, x, y, TXO);
   }
-
-  /* ---------- HUD (in-match) ---------- */
-  function hud(ctx, view, ui) {
-    const { w } = view;
-    const D = cssScale(ctx);
-    const K = hudK(ctx, w);   // canvas-resolution scale for all HUD sizes
-    const touch = !!ui.touchMode;   // DOM stick + buttons own the bottom corners
-    const match = view.match;
-    /* scoreboard plate */
-    let pw = 210 * K;
-    const ph = 34 * K;
-    let px = w / 2 - pw / 2;
-    const py = 8;
-    /* narrow touch screens: keep clear of the CAM/II/fullscreen row (196px) */
-    if (touch && px < 196 * D) { pw = Math.min(pw, w - 204 * D); px = w - pw - 8 * D; }
-    panel(ctx, px, py, pw, ph, { bg: "#0b1522", alpha: 0.86 });
-    textShadow(ctx, String(match.score.blue), px + 34 * K, py + 11 * K, 14 * K, C.COLORS.blue, "center");
-    textShadow(ctx, String(match.score.orange), px + pw - 34 * K, py + 11 * K, 14 * K, C.COLORS.orange, "center");
-    const t = Math.max(0, match.t);
+  function tw(str, font, scale) { return spr.measure(String(str), font) * (scale || 1); }
+  function disc(ctx, cx, cy, r, c) {
+    ctx.fillStyle = c;
+    for (let dy = -r; dy <= r; dy++) {
+      const half = Math.floor(Math.sqrt(r * r - dy * dy) + 0.35);
+      ctx.fillRect(Math.round(cx - half), Math.round(cy + dy), half * 2 + 1, 1);
+    }
+  }
+  function wrap(str, maxW) {
+    const words = String(str).split(" "), out = [];
+    let line = "";
+    for (let i = 0; i < words.length; i++) {
+      const tryL = line ? line + " " + words[i] : words[i];
+      if (tw(tryL) > maxW && line) { out.push(line); line = words[i]; } else line = tryL;
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function clock(t) {
+    t = Math.max(0, t);
     const mm = Math.floor(t / 60), ss = Math.floor(t % 60);
-    const clock = mm + ":" + (ss < 10 ? "0" : "") + ss;
-    textShadow(ctx, clock, px + pw / 2, py + 11 * K, 14 * K, t <= 10 && match.state === "play" ? C.COLORS.danger : "#ffffff", "center");
-    /* YOU / difficulty-name / BOT labels under the scoreboard (retro league parity) */
-    text(ctx, "YOU", px + 34 * K, py + ph + 4, 7 * K, C.COLORS.blue, "center");
-    text(ctx, C.AI_DIFFICULTIES[ui.difficulty || 0], px + pw / 2, py + ph + 4, 7 * K, C.COLORS.uiDim, "center");
-    text(ctx, "BOT", px + pw - 34 * K, py + ph + 4, 7 * K, C.COLORS.orange, "center");
-    if (match.overtime) text(ctx, "GOLDEN GOAL", px + pw / 2, py + ph + 2, 8 * K, C.COLORS.accent, "center", 0.6 + 0.4 * Math.sin(view.time * 6));
+    return mm + ":" + (ss < 10 ? "0" : "") + ss;
+  }
 
-    /* boost gauge bottom-left (touch: above the 124px stick, not under it) */
-    const car = view.playerCar;
-    let gaugeTop = view.h - 62 * K;
-    if (car) {
-      const gx = (touch ? 24 * D : 14 * K), gw = 120 * K, gh = 14 * K;
-      const gy = touch ? view.h - 176 * D - 20 * K : view.h - 46 * K;
-      gaugeTop = gy - 16 * K;
-      panel(ctx, gx - 4 * K, gy - 4 * K, gw + 8 * K, gh + 8 * K, { bg: "#0b1522", alpha: 0.8 });
-      ctx.fillStyle = "#0e2033";
-      ctx.fillRect(gx, gy, gw, gh);
-      const frac = car.boost / C.MAX_BOOST;
-      ctx.fillStyle = frac > 0.3 ? C.COLORS.accent : C.COLORS.danger;
-      ctx.fillRect(gx, gy, Math.round(gw * frac), gh);
-      text(ctx, "BOOST " + Math.round(car.boost), gx + 2, gy - 16 * K, 8 * K, C.COLORS.uiDim);
+  /* layout handed in by main; a plain fallback keeps headless callers alive */
+  function layoutOf(v) {
+    if (v && v.L) return v.L;
+    const w = (v && v.w) || 320, h = (v && v.h) || 200;
+    return { UW: w, UH: h, u: 1, artCss: 1, deck: "none", touch: false,
+      safe: { t: 4, r: 4, b: 4, l: 4 }, playU: { x: 0, y: 0, w: w, h: h },
+      btn: {}, stick: null, fs: null, home: null, gauge: null, scoreBox: null,
+      left: null, right: null, bottom: null, top: null };
+  }
+  /* smallest comfortable press target in UI px (44 CSS px on touch) */
+  function pressH(L) {
+    const up = (L.artCss || 1) * (L.u || 1);
+    return L.touch ? Math.max(22, Math.ceil(44 / up)) : 18;
+  }
 
-      /* speed (km/h) under boost */
-      const kmh = Math.round(Math.hypot(car.vx, car.vy) * 3.6);
-      text(ctx, kmh + " KM/H", gx + 2, gy + gh + 6 * K, 8 * K, C.COLORS.uiDim);
+  /* ---------------- controls ---------------- */
+  /**
+   * A button. Focus is never colour alone: the focused control turns yellow,
+   * gains a paper keyline and a chevron; a pressed one sinks by a pixel.
+   * o: {id, primary, icon, value, lamp, sel, sub, noFocus, small}
+   */
+  function button(ctx, hit, ui, x, y, w, h, label, action, o) {
+    o = o || {};
+    const id = o.id || action;
+    hit.add(x, y, w, h, action, { id: id, noFocus: o.noFocus });
+    const foc = ui.focus === id && !o.noFocus, prs = ui.press === id;
+    const py = prs ? 1 : 0;
+    let bg, fg, hi, lo;
+    if (foc) { bg = prs ? T.yellowDk : T.yellow; fg = T.ink; hi = "#fff1a8"; lo = T.yellowDk; }
+    else if (o.primary) { bg = prs ? T.redDk : T.red; fg = T.paper; hi = "#ff8076"; lo = T.redDk; }
+    else { bg = prs ? T.plate : T.plate2; fg = o.sel === false ? T.dim : T.paper; hi = T.edge; lo = T.ink; }
+    if (!prs) drop(ctx, x, y, w, h);
+    slab(ctx, x, y + py, w, h, bg, hi, lo);
+    if (foc) frame(ctx, x - 1, y - 1 + py, w + 2, h + 2, T.paper);
+    const mid = y + py + Math.floor((h - 7) / 2);
+    let lx = x + 5;
+    if (foc && !o.icon && w > tw(label) + 22) {
+      const bob = ui.rm ? 0 : (Math.floor(ui.screenT * 3) & 1);
+      spr.icon(ctx, "right", x + 3 + bob, mid, { color: fg });
     }
-
-    /* camera mode chip bottom-right (touch: under the CAM button, no key) */
-    const camStr = view.cam.mode + (touch ? " CAM" : " CAM [B]");
-    const cw = (touch ? 110 : 150) * K;
-    const cx0 = touch ? 14 * D : w - cw - 10 * K, cy0 = touch ? 74 * D : view.h - 36 * K;
-    panel(ctx, cx0, cy0, cw, 26 * K, { bg: "#0b1522", alpha: 0.8 });
-    text(ctx, camStr, cx0 + cw / 2, cy0 + 7 * K, 9 * K, C.COLORS.uiDim, "center");
-
-    /* carry indicator */
-    if (car && car.carrying) {
-      textShadow(ctx, touch ? "CARRY! TAP SHOT" : "CARRY! F TO SHOOT", w / 2, touch ? view.h * 0.6 : view.h - 70 * K, 10 * K, C.COLORS.good, "center");
-    } else if (car && !car.carrying && car.carryCd <= 0) {
-      /* SHOT READY hint (retro league parity) */
-      if (touch) text(ctx, "SHOT READY - TAP SHOT", 24 * D, gaugeTop - 14 * K, 7 * K, C.COLORS.good);
-      else text(ctx, "SHOT READY - TAP F TO SHOOT", 12 * K, gaugeTop - 22 * K, 7 * K, C.COLORS.good);   // clear of the BOOST label
+    if (o.icon) {
+      if (!label) { spr.icon(ctx, o.icon, x + w / 2, y + py + h / 2, { color: fg, align: "center", scale: o.iconScale || 1 }); return; }
+      spr.icon(ctx, o.icon, x + 5, mid, { color: fg });
+      lx = x + 6 + spr.iconW(o.icon) + 3;
     }
-    /* first-drive control hint: shows for the first 8s of every match, then
-       fades. Two columns of keycap chips so it never overflows. */
-    if (!ui.touchMode && match.firstDriveT != null && match.firstDriveT < 8) {
-      const a = m.clamp(Math.min(1, (8 - match.firstDriveT) / 1.5), 0, 1);
-      const rows2 = [
-        ["W A S D", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE x2", "FLIP"],
-        ["W+SHIFT AIR", "AERIAL"], ["WALL+FAST", "WALL DRIVE"], ["B", "CAMERA"], ["F", "SHOOT"],
-      ];
-      const colW = 128 * K, rowH = 17 * K;
-      const gridW = colW * 2 + 12 * K, gridH = Math.ceil(rows2.length / 2) * rowH + 8 * K;
-      const gx = w / 2 - gridW / 2, gy = view.h - gridH - 14 * K;
-      panel(ctx, gx - 6 * K, gy - 6 * K, gridW + 12 * K, gridH + 12 * K, { bg: "#100818", alpha: a * 0.8, border: false });
-      rows2.forEach(([key, act], i) => {
-        const col = i % 2, row = Math.floor(i / 2);
-        const cx = gx + col * (colW + 12 * K), cy = gy + row * rowH;
-        /* keycap */
-        panel(ctx, cx, cy, colW * 0.44, rowH - 3 * K, { bg: "#2a1a4a", alpha: a, border: false });
-        text(ctx, key, cx + colW * 0.22, cy + 3 * K, 6.5 * K, C.COLORS.accent, "center", a);
-        text(ctx, act, cx + colW * 0.48, cy + 3 * K, 7 * K, "#ffffff", "left", a);
-      });
+    if (o.sel != null) {
+      /* chip: chosen = filled lamp + underline, not chosen = hollow lamp */
+      const lc = foc ? T.ink : o.sel ? T.yellow : T.mute;
+      frame(ctx, x + 4, mid + 1, 5, 5, lc);
+      if (o.sel) fill(ctx, x + 5, mid + 2, 3, 3, lc);
+      if (o.sel && !foc) fill(ctx, x + 2, y + py + h - 2, w - 4, 1, T.yellow);
+      const lx2 = x + 12 + Math.max(0, Math.floor((w - 16 - tw(label)) / 2));
+      if (o.sub) {
+        tx(ctx, label, lx2, y + py + Math.floor(h / 2) - 9, fg);
+        tx(ctx, o.sub, lx2, y + py + Math.floor(h / 2), foc ? T.yellowDk : T.dim);
+      } else tx(ctx, label, lx2, mid, fg);
+      return;
     }
-    /* mobile: boost button fills */
-    if (ui.touchMode) {
-      /* drawn by DOM overlay; nothing here */
+    if (o.value != null) {
+      tx(ctx, label, x + 6, mid, fg);
+      const vw = tw(o.value);
+      if (o.lamp != null) {
+        const lc = foc ? T.ink : o.lamp ? T.green : T.mute;
+        frame(ctx, x + w - vw - 15, mid + 1, 5, 5, lc);
+        if (o.lamp) fill(ctx, x + w - vw - 14, mid + 2, 3, 3, lc);
+      }
+      tx(ctx, o.value, x + w - 6, mid, foc ? T.ink : T.yellow, "right");
+      return;
+    }
+    if (o.icon) tx(ctx, label, lx, mid, fg);
+    else if (o.big) tx(ctx, label, x + w / 2, y + py + Math.floor((h - 14) / 2), fg, "center", { font: "d" });
+    else tx(ctx, label, x + w / 2, mid, fg, "center");
+  }
+
+  /* small square icon button (sound, full screen, pause) */
+  function iconButton(ctx, hit, ui, r, icon, action, o) {
+    button(ctx, hit, ui, r.x, r.y, r.w, r.h, "", action, { icon: icon, id: o && o.id, noFocus: o && o.noFocus,
+      iconScale: r.w >= 22 ? 2 : 1 });
+  }
+
+  /* the box the corner buttons take up (sheets keep out of it) */
+  function cornerBox(L, ui) {
+    const s = L.touch ? Math.max(24, pressH(L)) : 18;
+    let x = L.UW - L.safe.r - s, y = L.safe.t, w = s;
+    if (L.fs && ui.fsShown) { x = L.fs.x - s - 3; y = L.fs.y; w = L.fs.x + L.fs.w - x; }
+    return { x: x, y: y, w: w, h: s };
+  }
+  /* sound + full-screen, top right of every menu */
+  function cornerButtons(ctx, L, ui, hit, focusable) {
+    const s = L.touch ? Math.max(24, pressH(L)) : 18;
+    let x = L.UW - L.safe.r - s, y = L.safe.t;
+    if (L.fs && ui.fsShown) {
+      const f = L.fs;
+      drop(ctx, f.x, f.y, f.w, f.h);
+      slab(ctx, f.x, f.y, f.w, f.h, T.plate2, T.edge, T.ink);
+      spr.icon(ctx, "fs", f.x + f.w / 2, f.y + f.h / 2, { color: ui.fsOn ? T.yellow : T.paper, align: "center", scale: 2 });
+      x = f.x - s - 3; y = f.y;
+    }
+    iconButton(ctx, hit, ui, { x: x, y: y, w: s, h: s }, ui.muted ? "spkOff" : "spkOn", "toggleSound",
+      { id: "mute", noFocus: !focusable });
+    return { x: x, y: y, w: s, h: s };
+  }
+
+  /* ---------------- score bug ---------------- */
+  function digitCell(ctx, x, y, w, h, n, team, sinceGoal, rm) {
+    const hot = sinceGoal < 0.9;
+    fill(ctx, x, y, w, h, hot ? T.paper : T.ink);
+    let dy = 0;
+    if (hot && !rm && sinceGoal < 0.22) dy = -Math.round((1 - sinceGoal / 0.22) * 8);
+    ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    tx(ctx, String(n), x + w / 2 + 1, y + Math.floor((h - 14) / 2) + dy, hot ? T.ink : T.paper, "center", O_D);
+    ctx.restore();
+  }
+  function clockCell(ctx, x, y, w, h, match, time, rm) {
+    const last = match.state === "play" && match.t <= 10 && !match.overtime;
+    const blink = last && (rm || (Math.floor(time * 2) & 1) === 0);
+    fill(ctx, x, y, w, h, blink ? T.red : T.plate2);
+    tx(ctx, clock(match.t), x + w / 2, y + Math.floor((h - 7) / 2), match.overtime ? T.yellow : T.paper, "center");
+  }
+  function scoreW(n) { return n > 9 ? 27 : 15; }
+
+  /* one row: [AMA][2][4:32][1][IBH] */
+  function bugRow(ctx, x, y, match, ui, time, alignCenterW) {
+    const h = 16, tabW = 23, cw = 29;
+    const sb = scoreW(match.score.blue), so = scoreW(match.score.orange);
+    const w = tabW + sb + cw + so + tabW;
+    if (alignCenterW) x = Math.round(x + (alignCenterW - w) / 2);
+    drop(ctx, x, y, w, h);
+    fill(ctx, x, y, tabW, h, T.blue); fill(ctx, x, y, tabW, 1, T.blueLt);
+    tx(ctx, TEAM.blue.code, x + tabW / 2 + 0.5, y + 5, T.paper, "center", O_SH_BLUE);
+    digitCell(ctx, x + tabW, y, sb, h, match.score.blue, "blue", ui.scoreT ? ui.scoreT.blue : 9, ui.rm);
+    clockCell(ctx, x + tabW + sb, y, cw, h, match, time, ui.rm);
+    digitCell(ctx, x + tabW + sb + cw, y, so, h, match.score.orange, "orange", ui.scoreT ? ui.scoreT.orange : 9, ui.rm);
+    const ox = x + tabW + sb + cw + so;
+    fill(ctx, ox, y, tabW, h, T.orange); fill(ctx, ox, y, tabW, 1, T.orangeLt);
+    tx(ctx, TEAM.orange.code, ox + tabW / 2 + 0.5, y + 5, T.ink, "center");
+    return { x: x, y: y, w: w, h: h };
+  }
+  /* stacked, for the narrow side panel */
+  function bugStack(ctx, r, match, ui, time) {
+    const rowH = 16, x = r.x, w = r.w;
+    const cell = Math.max(scoreW(match.score.blue), scoreW(match.score.orange));
+    drop(ctx, x, r.y, w, rowH * 2 + 12);
+    fill(ctx, x, r.y, w - cell, rowH, T.blue); fill(ctx, x, r.y, w - cell, 1, T.blueLt);
+    tx(ctx, TEAM.blue.code, x + 4, r.y + 5, T.paper, "left", O_SH_BLUE);
+    digitCell(ctx, x + w - cell, r.y, cell, rowH, match.score.blue, "blue", ui.scoreT ? ui.scoreT.blue : 9, ui.rm);
+    fill(ctx, x, r.y + rowH, w - cell, rowH, T.orange); fill(ctx, x, r.y + rowH, w - cell, 1, T.orangeLt);
+    tx(ctx, TEAM.orange.code, x + 4, r.y + rowH + 5, T.ink, "left");
+    digitCell(ctx, x + w - cell, r.y + rowH, cell, rowH, match.score.orange, "orange", ui.scoreT ? ui.scoreT.orange : 9, ui.rm);
+    clockCell(ctx, x, r.y + rowH * 2, w, 12, match, time, ui.rm);
+    if (w > 58) tx(ctx, "YOU", x + w - cell - 3, r.y + 5, T.blueLt, "right");
+  }
+
+  /* ---------------- boost meter ---------------- */
+  function boostMeter(ctx, r, car, ui, time) {
+    if (!car) return;
+    const frac = m.clamp(car.boost / C.MAX_BOOST, 0, 1);
+    const low = frac < 0.25;
+    drop(ctx, r.x, r.y, r.w, r.h);
+    slab(ctx, r.x, r.y, r.w, r.h, T.ink, T.steel, null);
+    const mid = r.y + Math.floor((r.h - 7) / 2);
+    spr.icon(ctx, "bolt", r.x + 4, mid, { color: car.boostHeld ? T.paper : low ? T.red : T.yellow });
+    const num = String(Math.round(car.boost));
+    const nx = r.x + r.w - 4;
+    tx(ctx, num, nx, mid, low ? T.red : T.paper, "right");
+    const bx = r.x + 12, bw = r.w - 12 - 4 - 19, bh = Math.max(5, r.h - 6), by = r.y + Math.floor((r.h - bh) / 2);
+    fill(ctx, bx, by, bw, bh, T.plate2);
+    const segW = 4, n = Math.floor(bw / segW), lit = Math.round(n * frac);
+    const col = low ? T.red : T.yellow, pop = ui.boostPop != null && ui.boostPop < 0.14;
+    for (let i = 0; i < n; i++) {
+      if (i < lit) fill(ctx, bx + i * segW, by, segW - 1, bh, pop ? T.paper : col);
+    }
+    if (lit > 0) fill(ctx, bx, by, lit * segW - 1, 1, pop ? T.paper : low ? "#ff8076" : "#fff1a8");
+    if (low && !ui.rm) { /* words, not just red */ }
+    if (low) tx(ctx, "LOW", bx + bw / 2, by + Math.floor((bh - 7) / 2), T.paper, "center");
+  }
+
+  /* ---------------- touch deck (drawn; the DOM only catches fingers) ---------------- */
+  const deck = { key: "", cv: null };
+  function bakeDeck(L) {
+    const key = L.UW + "x" + L.UH + ":" + L.deck + ":" + (L.left ? L.left.w : 0) + ":" + (L.bottom ? L.bottom.h : 0);
+    if (deck.key === key && deck.cv) return deck.cv;
+    deck.key = key;
+    const cv = spr.mk(L.UW, L.UH), g = spr.ctxOf(cv);
+    deck.cv = cv;
+    if (!g) return cv;
+    try {
+      const panel = function (r, edge) {
+        fill(g, r.x, r.y, r.w, r.h, T.plate);
+        /* ribbed vinyl, like a taxi dashboard */
+        g.fillStyle = "#101724";
+        for (let y = r.y + 3; y < r.y + r.h; y += 4) g.fillRect(r.x, y, r.w, 1);
+        if (edge === "r") { fill(g, r.x + r.w - 2, r.y, 1, r.h, T.edge); fill(g, r.x + r.w - 1, r.y, 1, r.h, T.ink); }
+        if (edge === "l") { fill(g, r.x + 1, r.y, 1, r.h, T.edge); fill(g, r.x, r.y, 1, r.h, T.ink); }
+        if (edge === "t") { fill(g, r.x, r.y + 1, r.w, 1, T.edge); fill(g, r.x, r.y, r.w, 1, T.ink); }
+        if (edge === "b") { fill(g, r.x, r.y + r.h - 2, r.w, 1, T.edge); fill(g, r.x, r.y + r.h - 1, r.w, 1, T.ink); }
+      };
+      if (L.left) panel(L.left, "r");
+      if (L.right) panel(L.right, "l");
+      if (L.bottom) panel(L.bottom, "t");
+      if (L.top) panel(L.top, "b");
+      if (L.stick) {
+        /* the stick's home: a dark well with a ring and four arrows */
+        const s = L.stick, cx = Math.round(s.x + s.w / 2), cy = Math.round(s.y + s.h / 2);
+        const R = Math.max(14, Math.min(27, Math.floor(Math.min(s.w, s.h) / 2) - 5));
+        disc(g, cx, cy, R + 2, T.edge);
+        disc(g, cx, cy, R + 1, T.ink);
+        disc(g, cx, cy, R, "#0f1522");
+        spr.icon(g, "up", cx, cy - R + 6, { color: T.mute, align: "center" });
+        spr.icon(g, "down", cx, cy + R - 6, { color: T.mute, align: "center" });
+        spr.icon(g, "left", cx - R + 5, cy, { color: T.mute, align: "center" });
+        spr.icon(g, "right", cx + R - 5, cy, { color: T.mute, align: "center" });
+        deck.R = R; deck.cx = cx; deck.cy = cy;
+      }
+    } catch (e) { /* headless canvas */ }
+    return cv;
+  }
+  function keyCap(ctx, r, label, icon, c, dk, lt, fg, down, glow) {
+    if (!r) return;
+    const py = down ? 2 : 0;
+    if (!down) fill(ctx, r.x, r.y + r.h - 2, r.w, 3, dk);      // the key's front lip
+    slab(ctx, r.x, r.y + py, r.w, r.h - 1, down ? dk : c, down ? null : lt, null);
+    if (glow) frame(ctx, r.x - 1, r.y - 1 + py, r.w + 2, r.h + 1, T.paper);
+    const big = r.h >= 30 && r.w >= 30;
+    const cx = r.x + r.w / 2, cy = r.y + py + (r.h - 1) / 2;
+    if (!label) { spr.icon(ctx, icon, cx, cy, { color: fg, align: "center", scale: r.w >= 22 ? 2 : 1 }); return; }
+    if (big) {
+      spr.icon(ctx, icon, cx, cy - 6, { color: fg, align: "center", scale: 2 });
+      tx(ctx, label, cx + 0.5, cy + 6, fg, "center");
+    } else tx(ctx, label, cx + 0.5, cy - 3, fg, "center");
+  }
+  function drawDeck(ctx, L, v, ui) {
+    const cv = bakeDeck(L);
+    if (cv) ctx.drawImage(cv, 0, 0);
+    const tb = input.touch.btn, car = v.playerCar;
+    /* stick: springs to wherever the thumb lands */
+    if (L.stick && deck.R) {
+      const st = input.touch.stick, up = (L.artCss || 1) * (L.u || 1);
+      let cx = deck.cx, cy = deck.cy;
+      const live = st.id !== null;
+      if (live) {
+        cx = m.clamp(st.cx / up, L.stick.x + 12, L.stick.x + L.stick.w - 12);
+        cy = m.clamp(st.cy / up, L.stick.y + 12, L.stick.y + L.stick.h - 12);
+      }
+      const reach = Math.min(deck.R - 6, 13);
+      const kx = Math.round(cx + (live ? st.dx : 0) * reach), ky = Math.round(cy + (live ? st.dy : 0) * reach);
+      disc(ctx, kx, ky + 2, 9, T.ink);
+      disc(ctx, kx, ky, 9, live ? T.yellow : T.steel);
+      disc(ctx, kx - 1, ky - 1, 6, live ? "#fff1a8" : T.edge);
+      disc(ctx, kx, ky, 5, live ? T.yellow : T.steel);
+    }
+    const carrying = !!(car && car.carrying);
+    keyCap(ctx, L.btn.carry, "CARRY", "carry", T.blue, T.blueDk, T.blueLt, T.paper, tb.carry, false);
+    keyCap(ctx, L.btn.shoot, "SHOT", "shot", T.red, T.redDk, "#ff8076", T.paper, tb.shoot,
+      carrying && (ui.rm || (Math.floor(v.time * 2.5) & 1) === 0));
+    keyCap(ctx, L.btn.jump, "JUMP", "jump", T.paper, T.mute, "#ffffff", T.ink, tb.jump, false);
+    keyCap(ctx, L.btn.boost, "BOOST", "bolt", T.yellow, T.yellowDk, "#fff1a8", T.ink, tb.boost, false);
+    keyCap(ctx, L.btn.cam, "", "cam", T.plate2, T.ink, T.edge, T.paper, ui.press === "cam", false);
+    keyCap(ctx, L.btn.pause, "", "pause", T.plate2, T.ink, T.edge, T.paper, false, false);
+    if (L.fs && ui.fsShown) keyCap(ctx, L.fs, "", "fs", T.plate2, T.ink, T.edge, ui.fsOn ? T.yellow : T.paper, false, false);
+  }
+
+  /* ---------------- world-anchored tags ---------------- */
+  const P0 = { x: 0, y: 0 };
+  function toUI(L, x, y, z) {
+    render.toScreen(x, y, z, P0);
+    P0.x /= (L.u || 1); P0.y /= (L.u || 1);
+    return P0;
+  }
+  function worldTags(ctx, L, v, ui) {
+    const P = L.playU, car = v.playerCar, ball = v.ball, match = v.match;
+    if (!car || !ball) return;
+    /* YOU: over the player's taxi on the first kickoff */
+    const intro = ui.kickoffNo === 1 && (match.state === "countdown" || (match.firstDriveT != null && match.firstDriveT < 3.5));
+    const cp = toUI(L, car.x, car.y, car.z + 3.4);
+    const carSeen = cp.x > P.x && cp.x < P.x + P.w && cp.y > P.y + 8 && cp.y < P.y + P.h + 20;
+    if (intro && !car.demo.active && carSeen) {
+      const p = cp;
+      const bob = ui.rm ? 0 : (Math.floor(v.time * 3) & 1);
+      const x = Math.round(m.clamp(p.x, P.x + 14, P.x + P.w - 14)), y = Math.round(Math.max(P.y + 22, p.y)) - bob;
+      slab(ctx, x - 12, y - 13, 25, 11, T.blue, T.blueLt, T.blueDk);
+      tx(ctx, "YOU", x + 0.5, y - 11, T.paper, "center");
+      spr.icon(ctx, "tri", x - 2, y - 2, { color: T.blue });
+    }
+    /* carry: how long the ball will stay on the roof */
+    if (car.carrying) {
+      const p = toUI(L, car.x, car.y, car.z + 4.6);
+      const x = Math.round(p.x) - 10, y = Math.round(Math.max(P.y + 20, p.y));
+      const left = m.clamp(1 - car.carryT / C.CARRY_MAX_SECONDS, 0, 1);
+      fill(ctx, x - 1, y - 1, 22, 5, T.ink);
+      fill(ctx, x, y, Math.round(20 * left), 3, left < 0.3 ? T.red : T.green);
+    }
+    /* off-screen ball: an arrow on the edge of the picture */
+    const b = toUI(L, ball.x, ball.y, ball.z);
+    const mg = 21;
+    if (b.x < P.x + 2 || b.x > P.x + P.w - 2 || b.y < P.y + 2 || b.y > P.y + P.h - 2) {
+      /* without a deck the score bug owns the top-left corner */
+      const top = L.deck === "none" ? L.safe.t + 42 : mg + 6;
+      const x = Math.round(m.clamp(b.x, P.x + mg, P.x + P.w - mg)), y = Math.round(m.clamp(b.y, P.y + top, P.y + P.h - mg));
+      const dx = b.x - x, dy = b.y - y;
+      const ic = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+      slab(ctx, x - 8, y - 8, 17, 17, T.ink, T.steel, null);
+      spr.icon(ctx, "ball", x + 0.5, y + 0.5, { color: T.paper, align: "center" });
+      const ox = ic === "left" ? -12 : ic === "right" ? 12 : 0, oy = ic === "up" ? -12 : ic === "down" ? 12 : 0;
+      spr.icon(ctx, ic, x + 0.5 + ox, y + 0.5 + oy, { color: T.yellow, align: "center", shadow: T.ink });
     }
   }
 
-  /* ---------- banners ---------- */
-  function banner(ctx, view, b) {
+  /* ---------------- lower third + countdown ---------------- */
+  function banner(ctx, L, ui) {
+    const b = ui.banner;
     if (!b || b.t <= 0) return;
-    const K = hudK(ctx, view.w);
-    const a = m.clamp(b.t / 0.4, 0, 1);
-    const pop = b.t > b.total - 0.25 ? m.easeOutBack(m.clamp((b.total - b.t) / 0.25, 0, 1)) : 1;
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.translate(view.w / 2, view.h * 0.32);
-    ctx.scale(pop, pop);
-    const size = (b.big ? 34 : 22) * K;
-    const bw = Math.max(b.text.length * size + 60 * K, 300 * K);
-    panel(ctx, -bw / 2, -size, bw, size * 2, { bg: b.color || C.COLORS.orange, alpha: 0.94 });
-    textShadow(ctx, b.text, 0, -size + 6 * K, size, "#ffffff", "center");
-    if (b.sub) text(ctx, b.sub, 0, size + 10 * K, 10 * K, "#ffffff", "center", a);
-    ctx.restore();
-  }
-
-  /* ---------- countdown ---------- */
-  function countdown(ctx, view, n) {
-    if (n == null) return;
-    const K = hudK(ctx, view.w);
-    const pop = 1 + 0.2 * Math.sin(view.time * 10);
-    ctx.save();
-    ctx.translate(view.w / 2, view.h * 0.4);
-    ctx.scale(pop, pop);
-    textShadow(ctx, n, 0, 0, 42 * K, n === "GO!" ? C.COLORS.good : "#ffffff", "center");
-    ctx.restore();
-  }
-
-  /* ---------- menus ---------- */
-  /* ui.screen: 'boot'|'menu'|'settings'|'controls'|'matchSetup'|'playing'|'paused'|'fulltime' */
-  function drawMenu(ctx, view, ui, hit) {
-    const { w, h } = view;
-    const K = Math.max(1, w / 1300);
-    /* AI-generated township sunset backdrop (menu_bg.png) behind the menu —
-       cover-fit; procedural dim layer on top keeps buttons readable. */
-    const bg = (typeof RTL !== "undefined" && RTL.art && RTL.art.get("menu_bg")) || null;
-    if (bg) {
-      const s = Math.max(w / bg.width, h / bg.height);
-      const dw = bg.width * s, dh = bg.height * s;
-      ctx.drawImage(bg, (w - dw) / 2, (h - dh) / 2, dw, dh);
-    }
-    ctx.save();
-    ctx.fillStyle = "rgba(6,10,20,.45)";
-    ctx.fillRect(0, 0, w, h);
-    ctx.restore();
-
-    /* title — AI logo banner (image-1 style arcade marquee) when loaded;
-       fallback to pixel-font text */
-    const logo = (typeof RTL !== "undefined" && RTL.art && RTL.art.get("logo_banner")) || null;
-    const title = "RICKSY TAXI LEAGUE";
-    const ts = Math.min(30, w / 18) * K;
-    /* menus start below the marquee, never printed on top of it (short screens) */
-    let titleBottom;
-    if (logo) {
-      const lw = Math.min(w * 0.52, 430 * K);
-      const lh = lw * (logo.height / logo.width);
-      const ty = Math.max(14, h * 0.035);
-      ctx.drawImage(logo, w / 2 - lw / 2, ty, lw, lh);
-      text(ctx, "KASI CAR SOCCER - 5 MINUTE DERBY", w / 2, ty + lh + 6, 9 * K, C.COLORS.uiDim, "center");
-      titleBottom = ty + lh + 6 + 16 * K;
+    const P = L.playU, el = b.total - b.t;
+    const inK = ui.rm ? 1 : m.easeOutCubic(m.clamp(el / 0.18, 0, 1));
+    const outK = ui.rm ? 1 : m.clamp(b.t / 0.16, 0, 1);
+    const cx = P.x + P.w / 2;
+    const slide = Math.round((1 - inK) * -P.w + (1 - outK) * P.w);
+    ctx.save(); ctx.beginPath(); ctx.rect(P.x, P.y, P.w, P.h); ctx.clip();
+    if (b.big) {
+      const tm = TEAM[b.team] || TEAM.blue;
+      const wT = tw(b.text, "d", 2), pw = wT + 26, ph = 34;
+      const x = Math.round(cx - pw / 2) + slide, y = P.y + Math.min(Math.round(P.h * 0.63), P.h - 54);
+      slant(ctx, x + 2, y + 3, pw, ph, T.ink);
+      slant(ctx, x, y, pw, ph, tm.c);
+      fill(ctx, x + 8, y, pw - 8, 1, tm.lt);
+      tx(ctx, b.text, x + pw / 2 + 4, y + 4, T.paper, "center", { font: "d", scale: 2, shadow: tm.dk });
+      if (b.sub) {
+        const sw = Math.min(P.w - 8, Math.max(pw, tw(b.sub) + 14));
+        const sx = Math.round(cx - sw / 2) - slide;
+        fill(ctx, sx, y + ph + 2, sw, 11, T.ink);
+        fill(ctx, sx, y + ph + 2, 3, 11, tm.c);
+        tx(ctx, b.sub, sx + sw / 2 + 1, y + ph + 4, T.paper, "center");
+      }
+      if (b.tag && el > 0.25) {
+        const gw = tw(b.tag) + 12;
+        slant(ctx, x + pw - gw + 4, y - 9, gw, 12, T.yellow);
+        tx(ctx, b.tag, x + pw - gw / 2 + 6, y - 7, T.ink, "center");
+      }
     } else {
-      textShadow(ctx, title, w / 2, Math.max(24, h * 0.09), ts, C.COLORS.accent, "center");
-      text(ctx, "KASI CAR SOCCER - 5 MINUTE DERBY", w / 2, Math.max(24, h * 0.09) + ts + 8, 9 * K, C.COLORS.uiDim, "center");
-      titleBottom = Math.max(24, h * 0.09) + ts + 8 + 16 * K;
-    }
-
-    if (ui.screen === "menu") {
-      const bw = Math.min(320 * K, w - 60), bx = w / 2 - bw / 2;
-      let by = Math.max(h * 0.30, titleBottom);
-      const items = [
-        ["PLAY MATCH", "playMatch"],
-        ["FREE PLAY", "freePlay"],
-        ["SETTINGS", "settings"],
-        ["CONTROLS", "controls"],
-      ];
-      for (const [label, act] of items) {
-        button(ctx, label, bx, by, bw, 46 * K, ui.focus === act, { size: 13 * K });
-        hit.add(bx, by, bw, 46 * K, act);
-        by += 56 * K;
+      const wT = tw(b.text, "d"), pw = wT + 22, ph = 20;
+      const x = Math.round(cx - pw / 2) + slide, y = P.y + Math.round(P.h * 0.28);
+      slant(ctx, x + 2, y + 2, pw, ph, T.ink);
+      slant(ctx, x, y, pw, ph, b.color || T.yellow);
+      tx(ctx, b.text, x + pw / 2 + 2, y + 3, T.ink, "center", { font: "d" });
+      if (b.sub) {
+        const sw = tw(b.sub) + 12;
+        fill(ctx, Math.round(cx - sw / 2), y + ph + 2, sw, 11, T.ink);
+        tx(ctx, b.sub, cx, y + ph + 4, T.paper, "center");
       }
-      text(ctx, "AMANDLA FC  vs  IBHOKISI FC", w / 2, by + 6, 8 * K, C.COLORS.uiDim, "center");
     }
-
-    if (ui.screen === "matchSetup") {
-      /* +26K headroom: the OPPONENT caption prints above `by`, so `by` must
-         clear the marquee subtitle, not just the logo art */
-      const bw = Math.min(360 * K, w - 50), bx = w / 2 - bw / 2, by = Math.max(h * 0.30, titleBottom + 26 * K);
-      text(ctx, "OPPONENT", w / 2, by - 22, 10 * K, C.COLORS.uiDim, "center");
-      /* difficulty row */
-      const dw = (bw - 30) / 4;
-      for (let i = 0; i < 4; i++) {
-        const dx = bx + 10 + i * (dw + 3);
-        button(ctx, C.AI_DIFFICULTIES[i], dx, by, dw, 34 * K, ui.difficulty === i, { size: 8 * K });
-        hit.add(dx, by, dw, 34 * K, "diff:" + i);
-      }
-      let cy = by + 60 * K;
-      /* controls mode */
-      text(ctx, "CONTROLS STYLE", w / 2, cy - 16, 10 * K, C.COLORS.uiDim, "center");
-      const cw = (bw - 20) / 2;
-      button(ctx, "ASSISTED - EASY", bx + 8, cy, cw, 40 * K, ui.assisted, { size: 9 * K });
-      hit.add(bx + 8, cy, cw, 40 * K, "assisted");
-      button(ctx, "CLASSIC - PRO", bx + 12 + cw, cy, cw, 40 * K, !ui.assisted, { size: 9 * K });
-      hit.add(bx + 12 + cw, cy, cw, 40 * K, "classic");
-      cy += 56 * K;
-      button(ctx, "KICK OFF!", bx, cy, bw, 48 * K, ui.focus === "kickoff", { size: 14 * K, focusBg: "#1d5a30" });
-      hit.add(bx, cy, bw, 48 * K, "kickoff");
-      cy += 62 * K;
-      button(ctx, "BACK", w / 2 - 60 * K, cy, 120 * K, 30 * K, false, { size: 9 * K });
-      hit.add(w / 2 - 60 * K, cy, 120 * K, 30 * K, "menu");
-    }
-
-    if (ui.screen === "settings") {
-      const bw = Math.min(340 * K, w - 50), bx = w / 2 - bw / 2, by = Math.max(h * 0.28, titleBottom);
-      let cy = by;
-      button(ctx, "SOUND: " + (ui.muted ? "OFF" : "ON"), bx, cy, bw, 42 * K, ui.focus === "sound", { size: 11 * K });
-      hit.add(bx, cy, bw, 42 * K, "toggleSound"); cy += 52 * K;
-      button(ctx, "BALL GUIDES: " + (ui.guides ? "ON" : "OFF"), bx, cy, bw, 42 * K, ui.focus === "guides", { size: 11 * K });
-      hit.add(bx, cy, bw, 42 * K, "toggleGuides"); cy += 52 * K;
-      button(ctx, "DEFAULT CAMERA: " + ui.defaultCam, bx, cy, bw, 42 * K, ui.focus === "cam", { size: 11 * K });
-      hit.add(bx, cy, bw, 42 * K, "cycleCam"); cy += 52 * K;
-      button(ctx, "TOUCH CONTROLS: " + (ui.forceTouch ? "ON" : "AUTO"), bx, cy, bw, 42 * K, false, { size: 11 * K });
-      hit.add(bx, cy, bw, 42 * K, "toggleTouch"); cy += 56 * K;
-      button(ctx, "BACK", w / 2 - 60 * K, cy, 120 * K, 30 * K, false, { size: 9 * K });
-      hit.add(w / 2 - 60 * K, cy, 120 * K, 30 * K, "menu");
-    }
-
-    if (ui.screen === "controls") {
-      const bw = Math.min(400 * K, w - 40), bx = w / 2 - bw / 2, by = Math.max(h * 0.22, titleBottom);
-      panel(ctx, bx, by - 24, bw, 260 * K, { bg: "#0b1522" });
-      const rows = [
-        ["DRIVE", "W/S or STICK UP/DOWN"],
-        ["STEER", "A/D or STICK LEFT/RIGHT"],
-        ["JUMP + FLIP", "SPACE (tap = hop, again = flip)"],
-        ["BOOST", "SHIFT / LEFT MOUSE / BTN"],
-        ["SHOOT", "F"],
-        ["CARRY BALL", "C (balance it on the roof)"],
-        ["SWITCH CAMERA", "B  (CAR / BALL / TUNNEL)"],
-        ["PAUSE", "P or ESC"],
-      ];
-      let ry = by - 8;
-      for (const [k2, v] of rows) {
-        text(ctx, k2, bx + 16, ry, 9 * K, C.COLORS.accent);
-        text(ctx, v, bx + bw - 16, ry, 9 * K, C.COLORS.uiDim, "right");
-        ry += 26 * K;
-      }
-      button(ctx, "BACK", w / 2 - 60 * K, by + 250 * K, 120 * K, 30 * K, false, { size: 9 * K });
-      hit.add(w / 2 - 60 * K, by + 250 * K, 120 * K, 30 * K, "menu");
-    }
-
-    if (ui.screen === "paused") {
-      textShadow(ctx, "PAUSED", w / 2, h * 0.24, 26 * K, "#ffffff", "center");
-      const bw = Math.min(300 * K, w - 60), bx = w / 2 - bw / 2;
-      let cy = h * 0.38;
-      button(ctx, "RESUME", bx, cy, bw, 44 * K, ui.focus === "resume", { size: 12 * K });
-      hit.add(bx, cy, bw, 44 * K, "resume"); cy += 54 * K;
-      button(ctx, "RESTART MATCH", bx, cy, bw, 40 * K, false, { size: 10 * K });
-      hit.add(bx, cy, bw, 40 * K, "restartMatch"); cy += 50 * K;
-      button(ctx, "SOUND: " + (ui.muted ? "OFF" : "ON"), bx, cy, bw, 40 * K, false, { size: 10 * K });
-      hit.add(bx, cy, bw, 40 * K, "toggleSound"); cy += 50 * K;
-      button(ctx, "QUIT TO MENU", bx, cy, bw, 40 * K, false, { size: 10 * K, color: C.COLORS.danger });
-      hit.add(bx, cy, bw, 40 * K, "quit");
-    }
-
-    if (ui.screen === "fulltime" && ui.fullTime) {
-      const ft = ui.fullTime;
-      /* title starts below the marquee, never printed over the logo; on short
-         screens the stat lines squeeze so REMATCH / MENU still fit */
-      let cy = Math.max(h * 0.20, titleBottom);
-      textShadow(ctx, ft.title, w / 2, cy, 24 * K, C.COLORS.accent, "center");
-      cy += 32 * K;
-      /* the verdict the player actually feels */
-      if (ft.verdict) {
-        const vc = ft.won === "win" ? C.COLORS.good : ft.won === "loss" ? C.COLORS.danger : "#ffffff";
-        cy = Math.max(h * 0.27, cy);
-        textShadow(ctx, ft.verdict, w / 2, cy, 18 * K, vc, "center");
-        cy += 26 * K;
-      }
-      cy = Math.max(h * 0.34, cy);
-      const careerH = ft.career && ft.career.played ? 20 * K : 0;
-      const room = h - cy - careerH - (82 + 36 * K);   // REMATCH/MENU block below
-      const lineH = Math.max(13 * K, Math.min(24 * K, room / Math.max(1, ft.lines.length)));
-      for (const line of ft.lines) {
-        text(ctx, line, w / 2, cy, 11 * K, C.COLORS.uiInk, "center");
-        cy += lineH;
-      }
-      if (ft.career && ft.career.played) {
-        const c = ft.career;
-        text(ctx, "CAREER W" + c.wins + " D" + c.draws + " L" + c.losses + (c.form ? "  FORM " + c.form : ""),
-          w / 2, cy, 9 * K, C.COLORS.uiDim, "center");
-        cy += 20 * K;
-      }
-      const bw = Math.min(300 * K, w - 60), bx = w / 2 - bw / 2;
-      button(ctx, "REMATCH", bx, cy + 16, bw, 44 * K, ui.focus === "rematch", { size: 12 * K });
-      hit.add(bx, cy + 16, bw, 44 * K, "rematch");
-      button(ctx, "MENU", bx, cy + 70, bw, 36 * K, false, { size: 10 * K });
-      hit.add(bx, cy + 70, bw, 36 * K, "menu");
+    ctx.restore();
+  }
+  function countdown(ctx, L, ui) {
+    const n = ui.countdown;
+    if (n == null) return;
+    const P = L.playU, go = n === "GO!";
+    const tt = ui.countT || 0;
+    let sc = go ? 3 : 4;
+    if (P.w < 130 || P.h < 110) sc--;
+    if (!ui.rm && tt < 0.08) sc++;
+    const x = P.x + P.w / 2 + 1, y = P.y + Math.round(P.h * 0.3) - sc * 7;
+    tx(ctx, n, x + sc, y + sc, T.ink, "center", { font: "d", scale: sc });
+    tx(ctx, n, x, y, go ? T.green : T.paper, "center", { font: "d", scale: sc, shadow: go ? T.greenDk : T.redDk });
+  }
+  /* first kickoff: who is who and where to shoot, on a lower third */
+  function introCard(ctx, L, v, ui) {
+    const match = v.match;
+    if (ui.kickoffNo !== 1 || match.state !== "countdown") return;
+    const P = L.playU;
+    const a = TEAM.blue.name, b = TEAM.orange.name;
+    const wa = tw(a) + 10, wb = tw(b) + 10, w = wa + 11 + wb;
+    const x = Math.round(P.x + (P.w - w) / 2), y = P.y + Math.round(P.h * 0.66);
+    drop(ctx, x, y, w, 13);
+    fill(ctx, x, y, wa, 13, T.blue); tx(ctx, a, x + 5, y + 3, T.paper, "left", { shadow: T.blueDk });
+    fill(ctx, x + wa, y, 11, 13, T.ink); tx(ctx, "v", x + wa + 3, y + 3, T.paper);
+    fill(ctx, x + wa + 11, y, wb, 13, T.orange); tx(ctx, b, x + wa + 16, y + 3, T.ink);
+    const l1 = "YOU ARE BLUE", l2 = "SCORE IN THE ORANGE GOAL";
+    const w2 = Math.max(tw(l2) + 12, w);
+    const x2 = Math.round(P.x + (P.w - w2) / 2);
+    fill(ctx, x2, y + 15, w2, 21, T.ink);
+    fill(ctx, x2, y + 15, w2, 1, T.steel);
+    tx(ctx, l1, P.x + P.w / 2, y + 18, T.blueLt, "center");
+    tx(ctx, l2, P.x + P.w / 2, y + 27, T.paper, "center");
+  }
+  /* the player's taxi was demolished: say so, and when it is back */
+  function wrecked(ctx, L, v, ui) {
+    const car = v.playerCar;
+    if (!car || !car.demo.active || v.match.state !== "play") return;
+    if (ui.banner && ui.banner.t > 0) return;
+    const P = L.playU;
+    const left = Math.max(1, Math.ceil(Math.max(car.demo.t, car.respawnT)));
+    const s1 = "DEMOLISHED", s2 = "BACK IN " + left;
+    const w = Math.max(tw(s1, "d") + 22, tw(s2) + 14);
+    const x = Math.round(P.x + (P.w - w) / 2), y = P.y + Math.round(P.h * 0.3);
+    slant(ctx, x + 2, y + 2, w, 20, T.ink);
+    slant(ctx, x, y, w, 20, T.red);
+    tx(ctx, s1, P.x + P.w / 2 + 2, y + 3, T.paper, "center", { font: "d", shadow: T.redDk });
+    fill(ctx, Math.round(P.x + (P.w - tw(s2) - 12) / 2), y + 22, tw(s2) + 12, 11, T.ink);
+    tx(ctx, s2, P.x + P.w / 2, y + 24, T.paper, "center");
+  }
+  function keyHints(ctx, L, v, ui) {
+    const match = v.match;
+    if (L.touch || match.firstDriveT == null || match.firstDriveT >= 8 || ui.kickoffNo !== 1) return;
+    if (ui.banner && ui.banner.t > 0) return;
+    const P = L.playU;
+    const rows = [["ARROWS", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE", "JUMP"], ["F", "SHOOT"], ["C", "CARRY"]];
+    let w = 0;
+    for (let i = 0; i < rows.length; i++) w += tw(rows[i][0]) + 6 + tw(rows[i][1]) + 10;
+    w -= 4;
+    if (w > P.w - 8) return;
+    let x = Math.round(P.x + (P.w - w) / 2);
+    /* top of the picture: the taxi lives in the lower half */
+    const y = P.y + L.safe.t + 16 + 10 + 7;
+    fill(ctx, x - 5, y - 3, w + 10, 15, T.ink);
+    for (let i = 0; i < rows.length; i++) {
+      const kw = tw(rows[i][0]) + 5;
+      slab(ctx, x, y - 1, kw, 11, T.paper, null, T.mute);
+      tx(ctx, rows[i][0], x + 3, y + 1, T.ink);
+      tx(ctx, rows[i][1], x + kw + 3, y + 1, T.paper);
+      x += kw + 3 + tw(rows[i][1]) + 8;
     }
   }
 
-  /* ---------- touch overlay (DOM) ---------- */
+  /* ---------------- HUD (in-match) ---------------- */
+  function hud(ctx, v, ui) {
+    const L = layoutOf(v), match = v.match, car = v.playerCar;
+    const P = L.playU;
+    if (L.deck !== "none") drawDeck(ctx, L, v, ui);
+    worldTags(ctx, L, v, ui);
+    if (L.deck === "sides" && L.scoreBox) {
+      bugStack(ctx, L.scoreBox, match, ui, v.time);
+      if (match.overtime) tx(ctx, "GOLDEN GOAL", P.x + P.w / 2, P.y + 4, T.yellow, "center", { shadow: T.ink });
+    } else if (L.deck === "bottom" && L.scoreBox) {
+      const r = L.scoreBox;
+      /* the sound button joins the full-screen one on the pause sheet: keep the bug clear of both */
+      const cb = L.fs && ui.fsShown ? cornerBox(L, ui) : null;
+      const room = cb ? Math.max(40, cb.x - 3 - r.x) : r.w;
+      bugRow(ctx, r.x, r.y + Math.max(0, Math.floor((r.h - 16) / 2)), match, ui, v.time, Math.min(r.w, room));
+      if (match.overtime) tx(ctx, "GOLDEN GOAL", P.x + P.w / 2, P.y + 4, T.yellow, "center", { shadow: T.ink });
+    } else {
+      const b = bugRow(ctx, L.safe.l, L.safe.t, match, ui, v.time, 0);
+      /* who is who, under the bug */
+      const dn = C.AI_DIFFICULTIES[ui.difficulty || 0];
+      fill(ctx, b.x, b.y + b.h, 23, 10, T.ink);
+      tx(ctx, "YOU", b.x + 3, b.y + b.h + 1, T.blueLt);
+      fill(ctx, b.x + b.w - tw(dn) - 6, b.y + b.h, tw(dn) + 6, 10, T.ink);
+      tx(ctx, dn, b.x + b.w - 3, b.y + b.h + 1, T.orangeLt, "right");
+      if (match.overtime) {
+        slant(ctx, b.x + b.w + 3, b.y + 2, tw("GOLDEN GOAL") + 12, 12, T.yellow);
+        tx(ctx, "GOLDEN GOAL", b.x + b.w + 10, b.y + 4, T.ink);
+      }
+    }
+    if (L.gauge) boostMeter(ctx, L.gauge, car, ui, v.time);
+    else if (car) {
+      const gw = 92, gx = L.safe.l, gy = L.UH - L.safe.b - 13;
+      boostMeter(ctx, { x: gx, y: gy, w: gw, h: 13 }, car, ui, v.time);
+      const kmh = Math.round(Math.hypot(car.vx, car.vy) * 3.6);
+      tx(ctx, kmh + " KM/H", gx + gw + 5, gy + 3, T.paper, "left", { shadow: T.ink });
+      if (v.cam && v.cam.mode) {
+        const cs = v.cam.mode + " CAM", cw = tw(cs) + 8;
+        fill(ctx, L.UW - L.safe.r - cw, gy, cw, 13, T.ink);
+        tx(ctx, cs, L.UW - L.safe.r - 4, gy + 3, T.dim, "right");
+      }
+    }
+    if (L.deck === "none" && L.btn.pause) {
+      /* a visible way to pause with a mouse; keyboard and remote use P / Back */
+      const r = L.btn.pause;
+      ui._hit.add(r.x, r.y, r.w, r.h, "pause", { id: "pause", noFocus: true });
+      slab(ctx, r.x, r.y, r.w, r.h, T.ink, T.steel, null);
+      spr.icon(ctx, "pause", r.x + r.w / 2, r.y + r.h / 2, { color: T.paper, align: "center" });
+      if (ui.muted) spr.icon(ctx, "spkOff", r.x - 6, r.y + r.h / 2, { color: T.dim, align: "center", shadow: T.ink });
+    }
+    introCard(ctx, L, v, ui);
+    keyHints(ctx, L, v, ui);
+    wrecked(ctx, L, v, ui);
+    banner(ctx, L, ui);
+    countdown(ctx, L, ui);
+  }
+
+  /* ---------------- title ---------------- */
+  function wordmark(ctx, x, y) {
+    const o3 = { font: "d", scale: 2, slant: 3 };
+    tx(ctx, "RICKSY", x + 4, y + 4, T.ink, "left", o3);
+    tx(ctx, "RICKSY", x + 2, y + 2, T.redDk, "left", o3);
+    tx(ctx, "RICKSY", x, y, T.yellow, "left", o3);
+    const w1 = tw("RICKSY", "d", 2) + 6;
+    /* taxi checker */
+    for (let i = 0; i * 4 < w1 - 2; i++) {
+      fill(ctx, x + i * 4, y + 32, 4, 2, i & 1 ? T.ink : T.yellow);
+      fill(ctx, x + i * 4, y + 34, 4, 2, i & 1 ? T.yellow : T.ink);
+    }
+    const y2 = y + 39;
+    tx(ctx, "TAXI", x + 4, y2 + 4, T.ink, "left", o3);
+    tx(ctx, "TAXI", x + 2, y2 + 2, T.redDk, "left", o3);
+    tx(ctx, "TAXI", x, y2, T.paper, "left", o3);
+    const w2 = tw("TAXI", "d", 2) + 10;
+    const bw = Math.max(46, w1 - w2 - 2);
+    slant(ctx, x + w2 + 2, y2 + 10, bw, 14, T.ink);
+    slant(ctx, x + w2, y2 + 8, bw, 14, T.red);
+    tx(ctx, "LEAGUE", x + w2 + bw / 2 + 2, y2 + 11, T.paper, "center", { shadow: T.redDk });
+    return { w: w1 + 4, h: 72 };
+  }
+  function ticker(ctx, L, v, ui, x, w, y) {
+    const st = ui.stats || {};
+    let s = "KASI CAR SOCCER - 5 MINUTE DERBY   +++   " + TEAM.blue.name + " v " + TEAM.orange.name;
+    if (st.played) {
+      s += "   +++   YOUR RECORD: PLAYED " + st.played + "  WON " + (st.wins || 0) +
+        "  DRAWN " + (st.draws || 0) + "  LOST " + (st.losses || 0) + "  GOALS " + (st.goals || 0);
+      if (st.form) s += "   +++   FORM " + st.form;
+    } else s += "   +++   FIRST TO THE BALL, MOST GOALS WINS";
+    s += "   +++   ";
+    fill(ctx, x, y, w, 11, T.ink);
+    fill(ctx, x, y, w, 1, T.steel);
+    const lw = tw("LIVE") + 9;
+    ctx.save(); ctx.beginPath(); ctx.rect(x + lw + 2, y, w - lw - 2, 11); ctx.clip();
+    const sw = tw(s) + 1;
+    const off = ui.rm ? 0 : Math.floor(v.time * 22) % sw;
+    tx(ctx, s, x + lw + 5 - off, y + 3, T.paper);
+    if (sw - off < w) tx(ctx, s, x + lw + 5 - off + sw, y + 3, T.paper);
+    ctx.restore();
+    fill(ctx, x, y, lw, 11, T.red);
+    tx(ctx, "LIVE", x + 5, y + 3, T.paper);
+  }
+  function homeButton(ctx, L, ui, hit, r) {
+    if (!L.home || L.home.x !== r.x || L.home.y !== r.y || L.home.w !== r.w || L.home.h !== r.h) {
+      L.home = r; L.domDirty = true;
+    }
+    button(ctx, hit, ui, r.x, r.y, r.w, r.h, "IMIDLALO", "home", { icon: "left" });
+  }
+  function title(ctx, v, ui, hit) {
+    const L = layoutOf(v), W = L.UW, H = L.UH, sf = L.safe;
+    const portrait = H > W * 1.1;
+    const bh = pressH(L), ph = bh + 6;
+    if (portrait) {
+      const cw = Math.min(W - sf.l - sf.r - 4, 176);
+      const x = Math.round((W - cw) / 2);
+      /* shade bands top and bottom: stepped, no gradients */
+      const topH = sf.t + 30 + 78;
+      shade(ctx, 0, 0, W, topH, 0.62); shade(ctx, 0, topH, W, 4, 0.4); shade(ctx, 0, topH + 4, W, 4, 0.2);
+      const botH = ph + 3 + (bh + 3) * 2 + 13 + sf.b + 10;
+      shade(ctx, 0, H - botH, W, botH, 0.66); shade(ctx, 0, H - botH - 4, W, 4, 0.4); shade(ctx, 0, H - botH - 8, W, 4, 0.2);
+      const wmW = tw("RICKSY", "d", 2) + 10;
+      wordmark(ctx, Math.round((W - wmW) / 2), sf.t + 30);
+      let y = H - sf.b - 13 - (bh + 3) * 2 - ph - 3;
+      button(ctx, hit, ui, x, y, cw, ph, "PLAY MATCH", "playMatch", { primary: true, big: true });
+      y += ph + 3;
+      const half = Math.floor((cw - 3) / 2);
+      button(ctx, hit, ui, x, y, half, bh, "FREE PLAY", "freePlay");
+      button(ctx, hit, ui, x + half + 3, y, cw - half - 3, bh, "CONTROLS", "controls");
+      y += bh + 3;
+      button(ctx, hit, ui, x, y, half, bh, "SETTINGS", "settings");
+      homeButton(ctx, L, ui, hit, { x: x + half + 3, y: y, w: cw - half - 3, h: bh });
+      ticker(ctx, L, v, ui, 0, W, H - sf.b - 10);
+    } else {
+      const cw = Math.max(160, Math.min(208, Math.round(W * 0.46)));
+      const x = sf.l + 2;
+      /* a dark wipe behind the menu column, leaning like a broadcast panel */
+      const pw = x + cw + 14;
+      ctx.globalAlpha = 0.7; ctx.fillStyle = T.ink;
+      for (let r = 0; r < H; r += 4) ctx.fillRect(0, r, pw + ((H - r) >> 3), 4);
+      ctx.globalAlpha = 0.35;
+      for (let r = 0; r < H; r += 4) ctx.fillRect(pw + ((H - r) >> 3), r, 6, 4);
+      ctx.globalAlpha = 1;
+      wordmark(ctx, x, sf.t + 2);
+      const tick = H >= 190;
+      const third = Math.floor((cw - 6) / 3);
+      let y = H - sf.b - (tick ? 15 : 2) - bh - 3 - ph;
+      y = Math.max(y, sf.t + 2 + 76);
+      button(ctx, hit, ui, x, y, cw, ph, "PLAY MATCH", "playMatch", { primary: true, big: true });
+      y += ph + 3;
+      button(ctx, hit, ui, x, y, third, bh, "FREE PLAY", "freePlay");
+      button(ctx, hit, ui, x + third + 3, y, third, bh, "CONTROLS", "controls");
+      button(ctx, hit, ui, x + (third + 3) * 2, y, cw - (third + 3) * 2, bh, "SETTINGS", "settings");
+      if (tick) ticker(ctx, L, v, ui, sf.l, W - sf.l - sf.r, H - sf.b - 11);
+      const hw = 66;
+      homeButton(ctx, L, ui, hit, { x: W - sf.r - hw, y: H - sf.b - (tick ? 15 : 0) - bh, w: hw, h: bh });
+    }
+    cornerButtons(ctx, L, ui, hit, true);
+  }
+
+  /* ---------------- sheets ---------------- */
+  function sheet(ctx, L, wWant, hWant, name) {
+    const W = L.UW, H = L.UH, sf = L.safe;
+    shade(ctx, 0, 0, W, H, 0.6);
+    let w = Math.min(wWant, W - sf.l - sf.r - 2);
+    const h = Math.min(hWant, H - sf.t - sf.b);
+    let x = Math.round((W - w) / 2), y = Math.max(sf.t, Math.round((H - h) / 2));
+    /* keep clear of the sound / full-screen buttons in the top right */
+    const cb = cornerBox(L, NOW);
+    if (x + w > cb.x - 3 && y < cb.y + cb.h + 3) {
+      if (cb.y + cb.h + 3 + h <= H - sf.b) y = cb.y + cb.h + 3;
+      else { w = Math.min(w, cb.x - 3 - sf.l - 1); x = Math.max(sf.l + 1, Math.min(x, cb.x - 3 - w)); }
+    }
+    ctx.globalAlpha = 0.6; fill(ctx, x + 2, y + 3, w, h, T.ink); ctx.globalAlpha = 1;
+    fill(ctx, x, y, w, h, T.plate);
+    frame(ctx, x, y, w, h, T.edge);
+    /* header: red tab with the sheet's name, like a caption strip */
+    fill(ctx, x + 1, y + 1, w - 2, 15, T.ink);
+    const nw = tw(name, "d") + 16;
+    slant(ctx, x + 1, y + 1, nw, 15, T.red);
+    tx(ctx, name, x + 8, y + 2, T.paper, "left", { font: "d", shadow: T.redDk });
+    for (let i = 0; i < 5; i++) fill(ctx, x + w - 8 - i * 5, y + 6, 3, 5, i & 1 ? T.yellow : T.steel);
+    return { x: x, y: y, w: w, h: h, cx: x + 5, cy: y + 20, cw: w - 10 };
+  }
+
+  function setup(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L);
+    const wide = L.UW - L.safe.l - L.safe.r >= 250;
+    const rowsD = wide ? 1 : 2;
+    const hWant = 20 + 15 + 4 + 9 + rowsD * (bh + 3) + 2 + 9 + bh + 3 + 4 + bh + 8;
+    const s = sheet(ctx, L, wide ? 264 : 178, hWant, "MATCH SETUP");
+    let y = s.cy;
+    /* tonight's fixture */
+    const halfW = Math.floor((s.cw - 13) / 2);
+    fill(ctx, s.cx, y, halfW, 13, T.blue); fill(ctx, s.cx, y, halfW, 1, T.blueLt);
+    tx(ctx, TEAM.blue.name, s.cx + halfW / 2, y + 3, T.paper, "center", { shadow: T.blueDk });
+    tx(ctx, "v", s.cx + halfW + 4, y + 3, T.paper);
+    fill(ctx, s.cx + halfW + 13, y, s.cw - halfW - 13, 13, T.orange); fill(ctx, s.cx + halfW + 13, y, s.cw - halfW - 13, 1, T.orangeLt);
+    tx(ctx, TEAM.orange.name, s.cx + halfW + 13 + (s.cw - halfW - 13) / 2, y + 3, T.ink, "center");
+    y += 13 + 4;
+    tx(ctx, "OPPONENT", s.cx + 1, y, T.dim);
+    tx(ctx, "YOU ARE BLUE", s.cx + s.cw - 1, y, T.blueLt, "right");
+    y += 9;
+    const per = wide ? 4 : 2, dw = Math.floor((s.cw - (per - 1) * 3) / per);
+    for (let i = 0; i < 4; i++) {
+      const cx = s.cx + (i % per) * (dw + 3), cy = y + Math.floor(i / per) * (bh + 3);
+      button(ctx, hit, ui, cx, cy, dw, bh, C.AI_DIFFICULTIES[i], "diff:" + i, { sel: ui.difficulty === i });
+    }
+    y += rowsD * (bh + 3) + 2;
+    tx(ctx, "CONTROLS STYLE", s.cx + 1, y, T.dim);
+    y += 9;
+    const cw2 = Math.floor((s.cw - 3) / 2);
+    button(ctx, hit, ui, s.cx, y, cw2, bh, "ASSISTED", "assisted", { sel: !!ui.assisted, sub: "EASY" });
+    button(ctx, hit, ui, s.cx + cw2 + 3, y, s.cw - cw2 - 3, bh, "CLASSIC", "classic", { sel: !ui.assisted, sub: "PRO" });
+    y += bh + 3 + 4;
+    const bw = Math.floor(s.cw * 0.32);
+    button(ctx, hit, ui, s.cx, y, bw, bh, "BACK", "menu", { icon: "left" });
+    button(ctx, hit, ui, s.cx + bw + 3, y, s.cw - bw - 3, bh, "KICK OFF", "kickoff", { primary: true, big: bh >= 18 });
+  }
+
+  function settings(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L);
+    const two = L.UH - L.safe.t - L.safe.b < 20 + 4 * (bh + 3) + bh + 12 && L.UW >= 260;
+    const rows = two ? 2 : 4;
+    const s = sheet(ctx, L, two ? 270 : 178, 20 + rows * (bh + 3) + 4 + bh + 8, "SETTINGS");
+    const items = [
+      ["SOUND", "toggleSound", ui.muted ? "OFF" : "ON", !ui.muted],
+      ["BALL GUIDES", "toggleGuides", ui.guides ? "ON" : "OFF", !!ui.guides],
+      ["CAMERA", "cycleCam", ui.defaultCam || "CAR", null],
+      ["TOUCH PADS", "toggleTouch", ui.forceTouch ? "ON" : "AUTO", ui.forceTouch ? true : null],
+    ];
+    const per = two ? 2 : 1, cw = Math.floor((s.cw - (per - 1) * 3) / per);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      button(ctx, hit, ui, s.cx + (i % per) * (cw + 3), s.cy + Math.floor(i / per) * (bh + 3), cw, bh,
+        it[0], it[1], { value: it[2], lamp: it[3] });
+    }
+    button(ctx, hit, ui, s.cx, s.cy + rows * (bh + 3) + 4, Math.min(s.cw, 90), bh, "BACK", "menu", { icon: "left" });
+  }
+
+  const HELP_TOUCH = [["STICK", "DRIVE WHERE YOU PUSH"], ["BOOST", "HOLD TO GO FASTER"],
+    ["JUMP", "HOP. TWICE TO FLIP"], ["SHOT", "KICK THE BALL"], ["CARRY", "HOLD: BALL ON ROOF"]];
+  const HELP_KEYS = [["ARROWS / WASD", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE", "JUMP. TWICE TO FLIP"],
+    ["F", "SHOOT"], ["C", "HOLD: CARRY THE BALL"], ["B", "SWITCH CAMERA"], ["P", "PAUSE"], ["M", "SOUND ON / OFF"],
+    ["TV: OK", "SHOOT. HOLD TO BOOST"], ["TV: BACK", "PAUSE"]];
+  function controls(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L);
+    const rows = L.touch ? HELP_TOUCH : HELP_KEYS;
+    const wWant = L.UW >= 260 ? 250 : 178;
+    const goal = "PUT THE BALL IN THE ORANGE GOAL. MOST GOALS IN 5 MINUTES WINS.";
+    const lines = wrap(goal, Math.min(wWant, L.UW - L.safe.l - L.safe.r - 2) - 12);
+    const rh = L.UH - L.safe.t - L.safe.b >= 20 + lines.length * 9 + 4 + rows.length * 11 + 4 + bh + 8 ? 11 : 9;
+    const s = sheet(ctx, L, wWant, 20 + lines.length * 9 + 4 + rows.length * rh + 4 + bh + 8, "HOW TO PLAY");
+    let y = s.cy;
+    for (let i = 0; i < lines.length; i++) { tx(ctx, lines[i], s.cx + 1, y, T.yellow); y += 9; }
+    y += 4;
+    let kw = 0;
+    for (let i = 0; i < rows.length; i++) kw = Math.max(kw, tw(rows[i][0]) + 6);
+    for (let i = 0; i < rows.length; i++) {
+      fill(ctx, s.cx, y - 1, kw, 9, T.paper);
+      if (rh >= 11) fill(ctx, s.cx, y + 8, kw, 1, T.mute);
+      tx(ctx, rows[i][0], s.cx + kw / 2 + 0.5, y, T.ink, "center");
+      tx(ctx, rows[i][1], s.cx + kw + 5, y, T.paper);
+      y += rh;
+    }
+    button(ctx, hit, ui, s.cx, s.y + s.h - bh - 5, Math.min(s.cw, 90), bh, "BACK", "menu", { icon: "left" });
+  }
+
+  function paused(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L);
+    /* a short sideways phone cannot stack four 44 px buttons: use two columns */
+    const two = L.UH - L.safe.t - L.safe.b < 20 + 4 * (bh + 3) + 5 && L.UW >= 260;
+    const s = sheet(ctx, L, two ? 250 : 160, two ? 20 + 2 * (bh + 3) + 5 : 20 + 4 * (bh + 3) + 5, "PAUSED");
+    let y = s.cy;
+    if (two) {
+      const cw = Math.floor((s.cw - 3) / 2), x2 = s.cx + cw + 3;
+      button(ctx, hit, ui, s.cx, y, cw, bh, "RESUME", "resume", { primary: true });
+      button(ctx, hit, ui, x2, y, s.cw - cw - 3, bh, "RESTART", "restartMatch"); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, cw, bh, "SOUND", "toggleSound", { value: ui.muted ? "OFF" : "ON", lamp: !ui.muted });
+      button(ctx, hit, ui, x2, y, s.cw - cw - 3, bh, "QUIT", "quit", { icon: "left" });
+    } else {
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESUME", "resume", { primary: true }); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "RESTART MATCH", "restartMatch"); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "SOUND", "toggleSound", { value: ui.muted ? "OFF" : "ON", lamp: !ui.muted }); y += bh + 3;
+      button(ctx, hit, ui, s.cx, y, s.cw, bh, "QUIT TO MENU", "quit", { icon: "left" });
+    }
+    if (L.fs && ui.fsShown) cornerButtons(ctx, L, ui, hit, false);
+  }
+
+  /* ---------------- full time ---------------- */
+  function parseStat(line) {
+    const mt = /^([A-Z ]+?) ([0-9.]+s?) - ([0-9.]+s?)( KM\/H)?$/.exec(line);
+    if (mt) return { label: mt[1] + (mt[4] ? " KM/H" : ""), a: mt[2], b: mt[3] };
+    const p = /^POSSESSION (\d+)%$/.exec(line);
+    if (p) return { label: "POSSESSION", a: p[1] + "%", b: (100 - (+p[1])) + "%" };
+    return null;
+  }
+  function scoreBlock(ctx, x, y, w, ft, ui, t) {
+    const parts = String(ft.score || "0-0").split("-");
+    const cx = x + w / 2;
+    const tabW = Math.floor((w - 74) / 2);
+    fill(ctx, x, y + 6, tabW, 17, T.blue); fill(ctx, x, y + 6, tabW, 1, T.blueLt);
+    tx(ctx, tabW > 62 ? TEAM.blue.name : TEAM.blue.code, x + tabW / 2, y + 11, T.paper, "center", { shadow: T.blueDk });
+    fill(ctx, x + w - tabW, y + 6, tabW, 17, T.orange); fill(ctx, x + w - tabW, y + 6, tabW, 1, T.orangeLt);
+    tx(ctx, tabW > 68 ? TEAM.orange.name : TEAM.orange.code, x + w - tabW / 2, y + 11, T.ink, "center");
+    fill(ctx, cx - 37, y, 74, 30, T.ink);
+    fill(ctx, cx - 1, y + 13, 3, 3, T.mute);
+    const sl = function (str, at, px) {
+      if (t < at) return;
+      const punch = !ui.rm && t - at < 0.09;
+      const sc = punch ? 3 : 2;
+      tx(ctx, str, px + 1, y + (punch ? -6 : 1), punch ? T.yellow : T.paper, "center", { font: "d", scale: sc });
+    };
+    sl(parts[0], 0.45, cx - 19);
+    sl(parts[1] || "0", 0.75, cx + 19);
+    return 30;
+  }
+  function verdictStamp(ctx, x, y, w, ft, ui, t) {
+    if (t < 1.15) return;
+    const col = ft.won === "win" ? T.green : ft.won === "loss" ? T.red : T.yellow;
+    const dk = ft.won === "win" ? T.greenDk : ft.won === "loss" ? T.redDk : T.yellowDk;
+    const fg = ft.won === "loss" ? T.paper : T.ink;
+    const sw = tw(ft.verdict || "", "d") + 22;
+    const sx = Math.round(x + (w - sw) / 2);
+    const punch = !ui.rm && t - 1.15 < 0.08 ? 2 : 0;
+    fill(ctx, sx - punch + 2, y - punch + 2, sw + punch * 2, 22 + punch * 2, T.ink);
+    fill(ctx, sx - punch, y - punch, sw + punch * 2, 22 + punch * 2, col);
+    frame(ctx, sx + 1 - punch, y + 1 - punch, sw - 2 + punch * 2, 20 + punch * 2, dk);
+    tx(ctx, ft.verdict || "", sx + sw / 2 + 1, y + 4, fg, "center", { font: "d" });
+  }
+  function statTable(ctx, x, y, w, ft, t) {
+    let row = 0;
+    for (let i = 1; i < ft.lines.length; i++) {
+      const st = parseStat(ft.lines[i]);
+      if (!st || st.label === "GOALS") continue;
+      if (t >= 1.5 + row * 0.09) {
+        if (row % 2 === 0) fill(ctx, x, y - 1, w, 9, T.plate2);
+        tx(ctx, st.a, x + 4, y, T.blueLt);
+        tx(ctx, st.label, x + w / 2, y, T.paper, "center");
+        tx(ctx, st.b, x + w - 4, y, T.orangeLt, "right");
+      }
+      y += 9; row++;
+    }
+    return y;
+  }
+  function careerBlock(ctx, x, y, w, ft, ui) {
+    const c = ft.career;
+    if (!c || !c.played) {
+      tx(ctx, ft.mode === "free" ? "FREE PLAY - NOT ON YOUR RECORD" : "", x + w / 2, y + 2, T.dim, "center");
+      return;
+    }
+    fill(ctx, x, y, w, 1, T.edge);
+    tx(ctx, "YOUR RECORD", x + 1, y + 4, T.dim);
+    tx(ctx, "W" + c.wins + " D" + c.draws + " L" + c.losses, x + w - 1, y + 4, T.paper, "right");
+    /* last five, newest on the right; letters carry the meaning, not colour */
+    const form = String(c.form || "");
+    tx(ctx, "FORM", x + 1, y + 15, T.dim);
+    for (let i = 0; i < form.length; i++) {
+      const ch = form[i], fx = x + 28 + i * 10;
+      const last = i === form.length - 1;
+      fill(ctx, fx, y + 13, 9, 11, ch === "W" ? T.green : ch === "L" ? T.red : T.yellow);
+      tx(ctx, ch, fx + 2, y + 15, ch === "L" ? T.paper : T.ink);
+      if (last) fill(ctx, fx, y + 25, 9, 1, T.paper);
+    }
+    tx(ctx, "WON " + c.winRate + "%", x + w - 1, y + 15, T.paper, "right");
+  }
+  function fulltime(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L);
+    const ft = ui.fullTime;
+    const t = ui.ftT == null ? 99 : ui.ftT;
+    const W = L.UW, H = L.UH, sf = L.safe;
+    const two = W - sf.l - sf.r >= 300;
+    if (!ft) {
+      /* no result to show: still never a dead end */
+      const s0 = sheet(ctx, L, 160, 20 + bh * 2 + 12, "FULL TIME");
+      button(ctx, hit, ui, s0.cx, s0.cy, s0.cw, bh, "REMATCH", "rematch", { primary: true });
+      button(ctx, hit, ui, s0.cx, s0.cy + bh + 3, s0.cw, bh, "MENU", "menu", { icon: "left" });
+      return;
+    }
+    let nStat = 0;
+    for (let i = 1; i < ft.lines.length; i++) { const st = parseStat(ft.lines[i]); if (st && st.label !== "GOALS") nStat++; }
+    const head = ft.lines[0] || "";
+    if (two) {
+      const hWant = Math.max(20 + 30 + 5 + 22 + 5 + bh * 2 + 3 + 8, 20 + 11 + nStat * 9 + 4 + 28 + 6);
+      const s = sheet(ctx, L, Math.min(360, W - sf.l - sf.r - 2), hWant, ft.title);
+      const lw = Math.floor(s.cw * 0.46), rx = s.cx + lw + 8, rw = s.cw - lw - 8;
+      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, lw, ft, ui, t) + 5;
+      verdictStamp(ctx, s.cx, y, lw, ft, ui, t);
+      const by = s.y + s.h - 6 - bh * 2 - 3;
+      button(ctx, hit, ui, s.cx, by, lw, bh, "REMATCH", "rematch", { primary: true, big: bh >= 18 });
+      button(ctx, hit, ui, s.cx, by + bh + 3, lw, bh, "MENU", "menu", { icon: "left" });
+      const hl = wrap(head, rw);
+      tx(ctx, hl[0] || "", rx + rw / 2, s.cy, T.yellow, "center");
+      y = statTable(ctx, rx, s.cy + 11, rw, ft, t) + 4;
+      careerBlock(ctx, rx, Math.min(y, s.y + s.h - 32), rw, ft, ui);
+    } else {
+      const hl = wrap(head, 164);
+      const hWant = 20 + 30 + 5 + 22 + 4 + hl.length * 9 + 3 + nStat * 9 + 5 + 28 + 5 + bh * 2 + 3 + 7;
+      const s = sheet(ctx, L, 178, hWant, ft.title);
+      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, s.cw, ft, ui, t) + 5;
+      verdictStamp(ctx, s.cx, y, s.cw, ft, ui, t);
+      y += 22 + 4;
+      for (let i = 0; i < hl.length; i++) { tx(ctx, hl[i], s.cx + s.cw / 2, y, T.yellow, "center"); y += 9; }
+      y = statTable(ctx, s.cx, y + 3, s.cw, ft, t) + 5;
+      careerBlock(ctx, s.cx, y, s.cw, ft, ui);
+      const by = s.y + s.h - 6 - bh * 2 - 3;
+      button(ctx, hit, ui, s.cx, by, s.cw, bh, "REMATCH", "rematch", { primary: true, big: bh >= 18 });
+      button(ctx, hit, ui, s.cx, by + bh + 3, s.cw, bh, "MENU", "menu", { icon: "left" });
+    }
+    if (L.fs && ui.fsShown) cornerButtons(ctx, L, ui, hit, false);
+  }
+
+  /* ---------------- entry points ---------------- */
+  let NOW = {};      // the session state of the menu being drawn
+  function drawMenu(ctx, v, ui, hit, which) {
+    const scr = which || ui.screen;
+    NOW = ui;
+    if (ui.screenT == null) ui.screenT = 0;
+    if (scr === "menu" || scr === "boot") title(ctx, v, ui, hit);
+    else if (scr === "matchSetup") { setup(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
+    else if (scr === "settings") { settings(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
+    else if (scr === "controls") { controls(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
+    else if (scr === "paused") paused(ctx, v, ui, hit);
+    else if (scr === "fulltime") fulltime(ctx, v, ui, hit);
+  }
+  function hudEntry(ctx, v, ui, hit) {
+    ui._hit = hit || NOHIT;
+    if (ui.screenT == null) ui.screenT = 0;
+    hud(ctx, v, ui);
+  }
+  const NOHIT = { add: function () {} };
+
+  /* DOM touch targets: invisible, positioned by main; the canvas draws them */
   function touchOverlay(root, show) {
     let el = root.querySelector("#rtl-touch");
     if (!el) {
@@ -386,17 +941,17 @@ RTL.ui = (function (C, m) {
       el.id = "rtl-touch";
       el.innerHTML =
         '<div id="rtl-stick" data-stick="1"></div>' +
-        '<div class="rtl-btn" data-btn="shoot" id="rtl-b-shoot">SHOT</div>' +
-        '<div class="rtl-btn" data-btn="carry" id="rtl-b-carry">CARRY</div>' +
-        '<div class="rtl-btn" data-btn="jump" id="rtl-b-jump">JUMP</div>' +
-        '<div class="rtl-btn" data-btn="boost" id="rtl-b-boost">BOOST</div>' +
-        '<div class="rtl-btn" data-btn="cam" id="rtl-b-cam">CAM</div>' +
-        '<div class="rtl-btn" data-btn="pause" id="rtl-b-pause">II</div>';
+        '<div class="rtl-btn" data-btn="shoot" id="rtl-b-shoot" role="button" aria-label="Shoot"></div>' +
+        '<div class="rtl-btn" data-btn="carry" id="rtl-b-carry" role="button" aria-label="Carry"></div>' +
+        '<div class="rtl-btn" data-btn="jump" id="rtl-b-jump" role="button" aria-label="Jump"></div>' +
+        '<div class="rtl-btn" data-btn="boost" id="rtl-b-boost" role="button" aria-label="Boost"></div>' +
+        '<div class="rtl-btn" data-btn="cam" id="rtl-b-cam" role="button" aria-label="Camera"></div>' +
+        '<div class="rtl-btn" data-btn="pause" id="rtl-b-pause" role="button" aria-label="Pause"></div>';
       root.appendChild(el);
     }
     el.style.display = show ? "block" : "none";
     return el;
   }
 
-  return { text, textShadow, panel, button, hud, banner, countdown, drawMenu, touchOverlay, FONT };
-})(RTL.C, RTL.mathx);
+  return { hud: hudEntry, drawMenu, touchOverlay, banner, countdown, button, pressH, layoutOf, wrap, parseStat };
+})(RTL.C, RTL.mathx, RTL.spr, RTL.render, RTL.input, RTL.events);

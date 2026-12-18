@@ -213,6 +213,29 @@ RTL.ai = (function (C, m, W) {
       out.steer = 0;
     }
 
+    /* ------- UNSTICK -------
+       The brain above is stateless, so a taxi jammed against a wall, a corner
+       or another taxi simply kept pushing: measured, the bot sat still beside a
+       player who held the stick into a corner for the rest of the match. Now a
+       taxi that is asked to drive but is not moving for 0.7 s backs off for a
+       second, then swings out to one side for a second, then carries on; the
+       side alternates each time so a second try goes the other way round. */
+    const us = me._unstick || (me._unstick = { still: 0, phase: 0, left: 0, side: 1 });
+    if (match.state !== "play") { us.still = 0; us.phase = 0; us.left = 0; }
+    else if (us.phase > 0) {
+      us.left -= dt;
+      if (us.phase === 1) {                 // back off, wheels turned toward the side we will swing to
+        out.throttle = -1; out.steer = -us.side; out.boost = false; out.carry = false; out.shoot = false; out.brake = false;
+        if (us.left <= 0) { us.phase = 2; us.left = 1.0; }
+      } else {                              // swing out, then the normal brain takes over again
+        out.throttle = 1; out.steer = us.side; out.boost = false; out.carry = false; out.brake = false;
+        if (us.left <= 0) { us.phase = 0; us.still = 0; }
+      }
+    } else if (Math.abs(out.throttle) > 0.4 && Math.hypot(me.vx, me.vy) < 1.0 && !me.demo.active) {
+      us.still += dt;
+      if (us.still > 0.7) { us.phase = 1; us.left = 1.0; us.side = -us.side; us.still = 0; }
+    } else us.still = 0;
+
     return out;
   }
 

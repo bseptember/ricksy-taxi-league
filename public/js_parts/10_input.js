@@ -1,8 +1,10 @@
 /* ==========================================================================
    RICKSY TAXI LEAGUE — 10_input.js
-   Keyboard + mouse + touch -> RTL.input.state snapshot each frame.
+   Keyboard + mouse + touch + TV remote -> RTL.input.state snapshot each frame.
    Mobile-first: virtual stick + action buttons, safe-area aware.
    Owns its listeners; exposes dispose().
+   TV remotes (arrows, Enter, Back) often send no `code`, only a keyCode,
+   so every key goes through keyName().
    ========================================================================== */
 "use strict";
 
@@ -33,22 +35,41 @@ RTL.input = (function (C, m) {
     KeyG: "fly", KeyV: "brake",
     ShiftLeft: "boost", ShiftRight: "boost",
   };
+  /* keyCode -> code, for browsers and remotes that leave `code` empty */
+  const CODES = { 8: "Backspace", 13: "Enter", 16: "ShiftLeft", 27: "Escape", 32: "Space",
+    37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown",
+    461: "BrowserBack", 10009: "BrowserBack" };
+  function keyName(e) {
+    const kc = e.keyCode || e.which || 0;
+    if (kc === 10009 || kc === 461) return "BrowserBack";
+    if (e.code) return e.code;
+    if (CODES[kc]) return CODES[kc];
+    if (kc >= 65 && kc <= 90) return "Key" + String.fromCharCode(kc);
+    if (e.key === "GoBack" || e.key === "BrowserBack") return "BrowserBack";
+    return e.key || "";
+  }
   const onKey = (e, down) => {
-    const k = KEYMAP[e.code];
+    const code = keyName(e);
+    const k = KEYMAP[code];
+    /* one-button play for a TV remote: Enter shoots on the press and
+       boosts while held (arrows drive) */
+    if (code === "Enter" || code === "NumpadEnter") {
+      if (down && !state.boostKey2) state.shootEdge = true;
+      state.boostKey2 = down;
+    }
     if (k) {
       if (down && (k === "jump" || k === "shoot" || k === "carry")) {
         if (!state[k]) state[k + "Edge"] = true;  // edge latch, main consumes
       }
       state[k] = down;
-      if (["jump", "shoot", "carry", "up", "down", "left", "right"].includes(k)) e.preventDefault();
+      if (k !== "boost" && k !== "fly" && k !== "brake" && e.preventDefault) e.preventDefault();
     }
-    /* meta keys */
+    /* meta keys (pause and Back belong to main: one owner, no double toggle) */
     if (down) {
-      if (e.code === "KeyB") state.camToggle = true;      // B = toggle camera
-      if (e.code === "KeyP" || e.code === "Escape") state.pauseToggle = true;
-      if (e.code === "KeyM") state.muteToggle = true;
-      if (e.code === "Enter") state.enter = true;
-      if (e.code === "KeyR") state.restart = true;
+      if (code === "KeyB") state.camToggle = true;      // B = toggle camera
+      if (code === "KeyM") state.muteToggle = true;
+      if (code === "Enter") state.enter = true;
+      if (code === "KeyR") state.restart = true;
     }
   };
   const kd = (e) => onKey(e, true);
@@ -57,7 +78,7 @@ RTL.input = (function (C, m) {
      or the taxi keeps driving/boosting on return */
   const releaseAll = () => {
     for (const k in KEYMAP) state[KEYMAP[k]] = false;
-    state.pointerDown = false;
+    state.pointerDown = false; state.boostKey2 = false;
     touch.stick.id = null; touch.stick.dx = 0; touch.stick.dy = 0;
     for (const b in touch.btn) touch.btn[b] = false;
   };
@@ -76,6 +97,7 @@ RTL.input = (function (C, m) {
   };
   const onCtx = (e) => e.preventDefault();
 
+  const STICK_R = 46;   // CSS px of thumb travel for full lock
   /* ---- touch (registered on overlay elements by 12_ui via RTL.input.bindTouch) ---- */
   function bindTouch(el) {
     const r = () => el.getBoundingClientRect();
@@ -88,6 +110,7 @@ RTL.input = (function (C, m) {
       const t = e.changedTouches[0];
       touch.stick.id = t.identifier;
       touch.stick.cx = t.clientX; touch.stick.cy = t.clientY;
+      touch.stick.px = t.clientX; touch.stick.py = t.clientY;
       touch.stick.dx = 0; touch.stick.dy = 0;
       e.preventDefault();
     };
@@ -96,9 +119,10 @@ RTL.input = (function (C, m) {
         if (t.identifier === touch.stick.id) {
           const dx = t.clientX - touch.stick.cx, dy = t.clientY - touch.stick.cy;
           const len = Math.hypot(dx, dy) || 1;
-          const cl = Math.min(len, 52);
-          touch.stick.dx = (dx / len) * (cl / 52);
-          touch.stick.dy = (dy / len) * (cl / 52);
+          const cl = Math.min(len, STICK_R);
+          touch.stick.dx = (dx / len) * (cl / STICK_R);
+          touch.stick.dy = (dy / len) * (cl / STICK_R);
+          touch.stick.px = t.clientX; touch.stick.py = t.clientY;
         }
       }
       e.preventDefault();
@@ -152,7 +176,7 @@ RTL.input = (function (C, m) {
     }
     out.throttle = m.clamp(throttle, -1, 1);
     out.steer = m.clamp(steer, -1, 1);
-    out.boost = !!(k.boost || touch.btn.boost);
+    out.boost = !!(k.boost || k.boostKey2 || touch.btn.boost);
     out.jump = !!(k.jump || touch.btn.jump);
     out.shoot = !!(k.shoot || touch.btn.shoot);
     out.carry = !!(k.carry || touch.btn.carry);
@@ -193,5 +217,11 @@ RTL.input = (function (C, m) {
     }
   }
 
-  return { state, touch, sample, attach, dispose, bindTouch };
+  /** forget latched presses (a menu press must never fire in the match) */
+  function flush() {
+    state.jumpEdge = false; state.shootEdge = false; state.carryEdge = false;
+    state.camToggle = false; state.pauseToggle = false; state.enter = false; state.restart = false;
+  }
+
+  return { state, touch, sample, attach, dispose, bindTouch, keyName, flush, STICK_R };
 })(RTL.C, RTL.mathx);

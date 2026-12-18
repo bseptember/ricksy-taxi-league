@@ -76,9 +76,19 @@ screen height); BALL cam sits on the line from ball through car at 15.5 m
 (anchor 52%); TUNNEL locks a 46 m high orbit. Zoom = preset × (canvas width /
 1264) − up to 18% speed zoom-out. Screen shake 0.4 s on goals, 0.3 s on demos.
 
+## Presentation
+
+The match is shown as a Friday-night kasi derby on a 1994 television broadcast.
+The full direction (palette, type, light, motion, sound) is in
+`docs/POLISH-1217-DIRECTION.md`. The title screen is a live AI-vs-AI match with
+the wordmark over it; no rule, number or balance value depends on presentation.
+
 ## Performance budget (target: 60 fps on a mid phone)
 
-- Single canvas, integer pixel scaling, `imageSmoothingEnabled = false`.
+- Single canvas: the scene is drawn into a low-res buffer (at most 520K pixels)
+  and scaled by whole device pixels, `imageSmoothingEnabled = false`.
+- Textures, taxis and glows are baked once at boot; a frame-time governor sheds
+  effects in two steps when frames run long; the loop stops while the tab is hidden.
 - No `shadowBlur`, no per-frame allocations in the render hot path (scratch
   objects reused), fx particles pooled (220 cap), ball trail fixed at 22 points.
 - AI thinks at 30 Hz, sim runs fixed 120 Hz with ≤8 catch-up steps per frame.
