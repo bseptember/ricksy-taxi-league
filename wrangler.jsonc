@@ -3,6 +3,8 @@
   "name": "ricksy-taxi-league",
   "compatibility_date": "2025-01-01",
   "workers_dev": false,
+  // Only writes public/__build (the deployed commit). The game itself has no build step.
+  "build": { "command": "node tools/build-marker.js" },
   "assets": {
     "directory": "./public"
   },

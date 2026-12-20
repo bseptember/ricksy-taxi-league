@@ -1,0 +1,9 @@
+{
+  "name": "ricksy-taxi-league",
+  "private": true,
+  "version": "1.0.0",
+  "description": "No dependencies and no bundler; this file only holds npm test.",
+  "scripts": {
+    "test": "node test/index.js"
+  }
+}

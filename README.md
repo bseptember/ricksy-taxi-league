@@ -54,6 +54,7 @@ Free Play mode for an open pitch.
 cd public && python -m http.server 8124
 
 # run all tests (node, no browser needed)
+npm test                    # all of test/test-*.js, same as CI
 node test/test-headless.js   # physics/AI/match sim: 40 tests
 node test/test-full.js       # fonts/art/render/input/UI/Back/TV remote: 60 tests
 node test/test-audio.js      # every sound, mute, crowd, engine: 98 tests
