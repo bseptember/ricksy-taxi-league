@@ -12,7 +12,8 @@ the code and fix the docs.
 
 ## Architecture invariants (do not break)
 
-1. **No build step.** Plain script files in `js_parts/` loaded in numeric order by
+1. **No build step.** (`wrangler.jsonc` only writes the `public/__build` version
+   marker at deploy; `package.json` only holds `npm test`.) Plain script files in `js_parts/` loaded in numeric order by
    `public/index.html`. No npm, no bundler, no framework. The owner's TV runs
    Chrome 63: no `?.`, `??`, bare `catch {}`; in CSS no `clamp()`, `min()`/`max()`,
    `aspect-ratio`, `inset`, flex `gap`. `test/test-compat.js` enforces it.
@@ -36,6 +37,7 @@ the code and fix the docs.
 
 ```bash
 cd /c/Projects/ricksy-taxi-league
+npm test                     # every test/test-*.js, same as CI
 node test/test-headless.js   # must be 40 PASS / 0 FAIL
 node test/test-full.js       # must be 60 PASS / 0 FAIL
 node test/test-audio.js      # must be 98 PASS / 0 FAIL
