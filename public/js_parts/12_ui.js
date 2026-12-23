@@ -661,11 +661,18 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       ctx.globalAlpha = 0.35;
       for (let r = 0; r < H; r += 4) ctx.fillRect(pw + ((H - r) >> 3), r, 6, 4);
       ctx.globalAlpha = 1;
-      wordmark(ctx, x, sf.t + 2);
+      /* a sideways phone with both browser bars showing is too short for the big name:
+         then it goes on one line, so that no button drops off the bottom */
+      const short = H - sf.b - 2 - bh - 3 - ph < sf.t + 2 + 76;
+      if (short) {
+        const scale = tw("RICKSY TAXI", "d", 2) <= cw ? 2 : 1, o = { font: "d", scale: scale, slant: 3 };
+        tx(ctx, "RICKSY TAXI", x + 1 + scale, sf.t + 3 + scale, T.redDk, "left", o);
+        tx(ctx, "RICKSY TAXI", x + 1, sf.t + 3, T.yellow, "left", o);
+      } else wordmark(ctx, x, sf.t + 2);
       const tick = H >= 190;
       const third = Math.floor((cw - 6) / 3);
       let y = H - sf.b - (tick ? 15 : 2) - bh - 3 - ph;
-      y = Math.max(y, sf.t + 2 + 76);
+      if (!short) y = Math.max(y, sf.t + 2 + 76);
       button(ctx, hit, ui, x, y, cw, ph, "PLAY MATCH", "playMatch", { primary: true, big: true });
       y += ph + 3;
       button(ctx, hit, ui, x, y, third, bh, "FREE PLAY", "freePlay");
@@ -702,7 +709,8 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const nw = tw(name, "d") + 16;
     slant(ctx, x + 1, y + 1, nw, 15, T.red);
     tx(ctx, name, x + 8, y + 2, T.paper, "left", { font: "d", shadow: T.redDk });
-    for (let i = 0; i < 5; i++) fill(ctx, x + w - 8 - i * 5, y + 6, 3, 5, i & 1 ? T.yellow : T.steel);
+    /* the little lamps, as many as the name leaves room for */
+    for (let i = 0; i < 5; i++) { const lx = x + w - 8 - i * 5; if (lx >= x + nw + 6) fill(ctx, lx, y + 6, 3, 5, i & 1 ? T.yellow : T.steel); }
     return { x: x, y: y, w: w, h: h, cx: x + 5, cy: y + 20, cw: w - 10 };
   }
 
@@ -712,8 +720,11 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const rowsD = wide ? 1 : 2;
     const ch = Math.max(bh, 22);      // two lines of lettering need 22, even with a mouse
     const hWant = 20 + 15 + 4 + 9 + rowsD * (bh + 3) + 2 + 9 + ch + 3 + 4 + bh + 8;
-    const s = sheet(ctx, L, wide ? 264 : 178, hWant, "MATCH SETUP");
+    /* too short for it all (sideways, both browser bars showing): the buttons only */
+    const short = wide && hWant > L.UH - L.safe.t - L.safe.b;
+    const s = sheet(ctx, L, wide ? 264 : 178, short ? 20 + (bh + 3) + (ch + 3) + bh + 3 : hWant, "MATCH SETUP");
     let y = s.cy;
+    if (!short) {
     /* tonight's fixture */
     const halfW = Math.floor((s.cw - 13) / 2);
     fill(ctx, s.cx, y, halfW, 13, T.blue); fill(ctx, s.cx, y, halfW, 1, T.blueLt);
@@ -725,18 +736,18 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     tx(ctx, "OPPONENT", s.cx + 1, y, T.dim);
     tx(ctx, ui.skin && ui.skin !== "blue" ? "YOU: " + skinOf(ui.skin).name : "YOU ARE BLUE", s.cx + s.cw - 1, y, T.blueLt, "right");
     y += 9;
+    }
     const per = wide ? 4 : 2, dw = Math.floor((s.cw - (per - 1) * 3) / per);
     for (let i = 0; i < 4; i++) {
       const cx = s.cx + (i % per) * (dw + 3), cy = y + Math.floor(i / per) * (bh + 3);
       button(ctx, hit, ui, cx, cy, dw, bh, C.AI_DIFFICULTIES[i], "diff:" + i, { sel: ui.difficulty === i });
     }
-    y += rowsD * (bh + 3) + 2;
-    tx(ctx, "CONTROLS STYLE", s.cx + 1, y, T.dim);
-    y += 9;
+    y += rowsD * (bh + 3);
+    if (!short) { y += 2; tx(ctx, "CONTROLS STYLE", s.cx + 1, y, T.dim); y += 9; }
     const cw2 = Math.floor((s.cw - 3) / 2);
     button(ctx, hit, ui, s.cx, y, cw2, ch, "ASSISTED", "assisted", { sel: !!ui.assisted, sub: "EASY" });
     button(ctx, hit, ui, s.cx + cw2 + 3, y, s.cw - cw2 - 3, ch, "CLASSIC", "classic", { sel: !ui.assisted, sub: "PRO" });
-    y += ch + 3 + 4;
+    y += ch + 3 + (short ? 0 : 4);
     const bw = Math.floor(s.cw * 0.32);
     button(ctx, hit, ui, s.cx, y, bw, bh, "BACK", "arenaBack", { icon: "left" });
     button(ctx, hit, ui, s.cx + bw + 3, y, s.cw - bw - 3, bh, "KICK OFF", "kickoff", { primary: true, big: bh >= 18 });

@@ -125,5 +125,32 @@ for (const [shape, make] of [["390x844", up], ["774x304", side], ["360x640", sma
   }
 }
 
+console.log("-- a card's name must not run into the little lamps beside it (seen on a 360 px phone)");
+for (const [shape, make] of [["360x640", small], ["390x844", up], ["774x304", side]]) {
+  for (const screen of ["arena", "matchSetup", "garage"]) {
+    const rects = [], L = make(), ctx = rec();
+    ctx.fillRect = (x, y, w, h) => rects.push({ x, y, w, h });
+    RTL.ui.drawMenu(ctx, { w: L.UW, h: L.UH, L, match: { state: "play", score: { blue: 0, orange: 0 }, t: 285 }, time: 1, cam: {}, playerCar: null, cars: [], ball: null }, session({ screen, focus: "x" }), { add() {} });
+    const lamps = rects.filter((r) => r.w === 3 && r.h === 5);
+    const name = rects.filter((r) => r.h <= 2 && r.w >= 40 && lamps.some((l) => r.y < l.y + l.h && l.y < r.y + r.h));
+    const hit = lamps.filter((l) => name.some((r) => overlap(l, r)));
+    ok(!hit.length, shape + " " + screen + ": " + (hit.length ? hit.length + " lamps under the name strip" : "the name and the lamps are apart"));
+  }
+}
+
+console.log("-- a short sideways screen (vivo, address bar and bottom bar both showing: 689 x 219): every button on it");
+{
+  const short = () => Object.assign(side(), { UW: 345, UH: 110, playU: R(67, 0, 211, 110), fs: R(316, 3, 24, 24) });
+  for (const screen of ["menu", "arena", "matchSetup", "garage", "settings", "controls", "paused"]) {
+    const d = menu(short(), session({ screen, focus: "x" }));
+    const a = d.hits.filter((h) => h.id !== "mute" && h.id !== "fs");
+    const off = a.filter((h) => h.y + h.h > 110 || h.x + h.w > 345);
+    const small = a.filter((h) => h.h < 22 || h.w < 22);
+    let clash = [];
+    for (let i = 0; i < d.hits.length; i++) for (let j = i + 1; j < d.hits.length; j++) if (overlap(d.hits[i], d.hits[j])) clash.push(d.hits[i].id + "/" + d.hits[j].id);
+    ok(a.length > 0 && !off.length && !small.length && !clash.length, screen + ": " + a.length + " buttons" + (off.length ? ", OFF THE SCREEN: " + off.map((h) => h.id + " to " + (h.y + h.h) * 2) : "") + (small.length ? ", small: " + small.map((h) => h.id) : "") + (clash.length ? ", overlapping: " + clash : ""));
+  }
+}
+
 console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
 process.exit(failed ? 1 : 0);
