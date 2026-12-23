@@ -488,6 +488,19 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   } else ok(false, "art exposes frameStart()");
 }
 
+/* seen on a phone: a finger on BACK brought up the title, and the same tap then opened the iMidlalo link under it */
+{
+  const got = {};
+  const link = { addEventListener: (n, f) => { got[n] = f; } };
+  const click = (detail) => { let stopped = false; if (got.click) got.click({ detail, preventDefault: () => { stopped = true; } }); return got.click ? stopped : null; };
+  if (RTL.main.guardLink) RTL.main.guardLink(link);
+  ok(click(1) === true, "a tap that began on another screen does not open the iMidlalo link");
+  if (got.pointerdown) got.pointerdown({});
+  ok(click(1) === false, "a tap that begins on the link opens it");
+  ok(click(1) === true, "and the next stray one is stopped again");
+  ok(click(0) === false, "Enter from a keyboard or a remote still opens it");
+}
+
 console.log("\n==============================");
 console.log(`PASSED: ${passed}  FAILED: ${failed}`);
 if (failed) process.exit(1);

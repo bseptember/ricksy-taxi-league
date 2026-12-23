@@ -1285,6 +1285,15 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   }
   const fullCam = { ox: 0, oy: 0, zoom: 1, rot: -Math.PI / 4, sq: 0.8 };
 
+  /* A menu acts when the finger lifts, so the title and its iMidlalo link can be in
+     place before the browser makes that same tap's click: the link only opens for a
+     press that began on it (a keyboard or remote click has no count). */
+  function guardLink(el) {
+    let pressed = false;
+    el.addEventListener("pointerdown", () => { pressed = true; });
+    el.addEventListener("click", (e) => { if (e.detail && !pressed) e.preventDefault(); pressed = false; });
+  }
+
   /* ---------------- boot ---------------- */
   function boot() {
     load();
@@ -1317,6 +1326,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     window.addEventListener("popstate", onPop);
     if (homeEl && homeEl.addEventListener) {
       homeEl.addEventListener("focus", () => { S.focus = "home"; });
+      guardLink(homeEl);
     }
     /* a reload inside a pushed entry: fall back to the base entry */
     try {
@@ -1350,6 +1360,6 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     else start();
   }
 
-  return { boot, startMatch, act, QA, S, save, load };
+  return { boot, startMatch, act, QA, S, save, load, guardLink };
 })(RTL.C, RTL.mathx, RTL.world, RTL.sim, RTL.ai, RTL.events,
      RTL.audio, RTL.input, RTL.camera, RTL.ui, RTL.render, RTL.art);
