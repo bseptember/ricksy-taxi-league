@@ -153,8 +153,18 @@ RTL.sim = (function (C, m, W) {
           const nx = mvx / ml, ny = mvy / ml;
           const wantSpeed = (inp.boost && car.boost > 0 ? C.CAR_BOOST_MAX_SPEED : C.CAR_MAX_SPEED) * Math.min(1, ml);
           // accelerate velocity toward the desired direction
-          car.vx += nx * C.CAR_ACCEL * dt;
-          car.vy += ny * C.CAR_ACCEL * dt;
+          if (inp.ease) {
+            /* the tyres bite a little: the slide across the stick dies away, and
+               pushing the opposite way brakes harder than it accelerates */
+            let on = car.vx * nx + car.vy * ny;
+            const hold = Math.max(0, 1 - C.EASE.GRIP * dt);
+            const slideX = (car.vx - nx * on) * hold, slideY = (car.vy - ny * on) * hold;
+            on += (on < 0 ? C.EASE.BRAKE : C.CAR_ACCEL) * dt;
+            car.vx = nx * on + slideX; car.vy = ny * on + slideY;
+          } else {
+            car.vx += nx * C.CAR_ACCEL * dt;
+            car.vy += ny * C.CAR_ACCEL * dt;
+          }
           // face movement direction — SMOOTHED (racing feel): the nose swings
           // toward the move direction at up to ~7 rad/s instead of snapping
           // instantly. Instant facing made the car yaw at 8-35 rad/s (spin
@@ -166,14 +176,18 @@ RTL.sim = (function (C, m, W) {
           let dh = targetH - car.heading;
           while (dh > Math.PI) dh -= Math.PI * 2;
           while (dh < -Math.PI) dh += Math.PI * 2;
-          const yawCap = 7 * dt;
+          const yawCap = (inp.ease ? C.EASE.YAW : 7) * dt;
           car.heading += Math.max(-yawCap, Math.min(yawCap, dh));
           // clamp speed
           const sp2 = Math.hypot(car.vx, car.vy);
-          if (sp2 > wantSpeed) { car.vx = car.vx / sp2 * wantSpeed; car.vy = car.vy / sp2 * wantSpeed; }
+          if (sp2 > wantSpeed) {
+            /* a person easing off the stick or the boost slows down; he does not hit a wall of air */
+            const to = inp.ease ? Math.max(wantSpeed, sp2 - C.EASE.BRAKE * dt) : wantSpeed;
+            car.vx = car.vx / sp2 * to; car.vy = car.vy / sp2 * to;
+          }
         } else {
           // coast
-          const dec = C.CAR_GROUND_FRICTION * dt;
+          const dec = (inp.ease ? C.EASE.COAST : C.CAR_GROUND_FRICTION) * dt;
           const sp2 = Math.hypot(car.vx, car.vy);
           if (sp2 <= dec) { car.vx = 0; car.vy = 0; }
           else { car.vx -= car.vx / sp2 * dec; car.vy -= car.vy / sp2 * dec; }
@@ -209,7 +223,7 @@ RTL.sim = (function (C, m, W) {
           if (along > 1) along += C.CAR_BRAKE_DECEL * inp.throttle * dt;  // braking from forward
           else along = Math.max(along + C.CAR_ACCEL * 0.6 * inp.throttle * dt, -9); // reverse
         } else {
-          const dec = C.CAR_GROUND_FRICTION * dt;
+          const dec = (inp.ease ? C.EASE.COAST : C.CAR_GROUND_FRICTION) * dt;
           if (Math.abs(along) <= dec) along = 0; else along -= Math.sign(along) * dec;
         }
         along = m.clamp(along, -10, maxSp);
@@ -217,7 +231,7 @@ RTL.sim = (function (C, m, W) {
       if (boosting) car.boost = Math.max(0, car.boost - C.BOOST_USE_PER_SEC * dt);
 
       /* --- lateral grip --- */
-      const grip = Math.max(0, 1 - C.CAR_LATERAL_GRIP * dt);
+      const grip = Math.max(0, 1 - (inp.ease ? C.EASE.LATERAL_GRIP : C.CAR_LATERAL_GRIP) * dt);
       latX *= grip; latY *= grip;
 
       car.wheelspin += along * dt * 2.2;
@@ -234,7 +248,8 @@ RTL.sim = (function (C, m, W) {
          ~9.6 rad/s, measured) or kills all speed (car frozen, measured). */
       if (inp.steer) {
         const spdFrac = m.clamp(Math.abs(along) / C.CAR_MAX_SPEED, 0, 1);
-        const turnRate = C.CAR_TURN_RATE + (C.CAR_TURN_RATE_HIGH - C.CAR_TURN_RATE) * spdFrac;
+        const turnLo = inp.ease ? C.EASE.TURN : C.CAR_TURN_RATE;
+        const turnRate = turnLo + ((inp.ease ? C.EASE.TURN_HIGH : C.CAR_TURN_RATE_HIGH) - turnLo) * spdFrac;
         const dHead = inp.steer * turnRate * dt;
         car.heading += dHead;
         /* ground yaw rate — the AI damper reads this to stop sawing */
@@ -428,7 +443,7 @@ RTL.sim = (function (C, m, W) {
     if (inp.carry && !car.carrying && car.carryCd <= 0 && ball && !car.demo.active) {
       const noseX = car.x + fx * 2.2, noseY = car.y + fy * 2.2;
       const d = m.dist(noseX, noseY, ball.x, ball.y);
-      if (d < C.CARRY_RANGE && ball.z < 1.4) {
+      if (d < (inp.ease ? C.EASE.CARRY_RANGE : C.CARRY_RANGE) && ball.z < 1.4) {
         car.carrying = true; car.carryT = 0;
         ball.lastTouch = car.id;
         pushEvent(match, { type: "carry", who: car.id });
@@ -527,11 +542,13 @@ RTL.sim = (function (C, m, W) {
     /* ground */
     if (ball.z <= R) {
       ball.z = R;
+      /* the arena's ground (match.feel), the same for both sides */
+      const feel = match.feel || null;
       if (ball.vz < -1.5) {
-        ball.vz = -ball.vz * C.BALL_BOUNCE;
+        ball.vz = -ball.vz * (feel ? feel.bounce : C.BALL_BOUNCE);
       } else {
         ball.vz = 0;
-        const roll = Math.max(0, 1 - (1 - C.BALL_GROUND_ROLL_FRICTION) * dt * 3);
+        const roll = Math.max(0, 1 - (1 - (feel ? feel.roll : C.BALL_GROUND_ROLL_FRICTION)) * dt * 3);
         ball.vx *= roll; ball.vy *= roll;
       }
     }

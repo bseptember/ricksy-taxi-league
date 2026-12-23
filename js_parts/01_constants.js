@@ -60,6 +60,21 @@ const RTL = {
   C.CAR_DEMO_SECONDS = 3.0;
   C.CAR_RESPAWN_SECONDS = 2.2;
 
+  /* ---- Easier driving, for a person only (inp.ease, set by main). The bot
+     drives on the numbers above, so it is exactly as strong as before.
+     Measured before (tools/handling.js): a right-angle turn took 2.3 s and
+     slid 31 m wide; letting go rolled 180 m. It still drifts, on purpose. */
+  C.EASE = {
+    GRIP: 1.2,          // assisted: the slide across the stick dies at this rate per second (was 0)
+    BRAKE: 36,          // assisted: m/s2 while still travelling against the stick (was CAR_ACCEL 26)
+    COAST: 9,           // m/s2 with the stick let go (was 1.6)
+    YAW: 8.5,           // nose swing, rad/s (was 7)
+    TURN: 3.0,          // classic: turn rate at low speed (was 2.6)
+    TURN_HIGH: 1.85,    // classic: turn rate at top speed (was 1.35)
+    LATERAL_GRIP: 7.5,  // classic (was 6)
+    CARRY_RANGE: 3.1,   // nose to ball for CARRY to catch (was 2.6)
+  };
+
   /* ---- Carry / shot (the OG's signature: tap F to line up, C to carry) ---- */
   C.CARRY_RANGE = 2.6;            // distance from nose at which carry can latch
   C.CARRY_HOLD_HEIGHT = 1.9;      // ball rest height on the roof
@@ -150,6 +165,32 @@ const RTL = {
     { name: "billboard_spaza", text: "SIPHO'S SPAZA" },
     { name: "billboard_shisanyama", text: "LAZARUS SHISANYAMA" },
     { name: "billboard_taxi", text: "RICKSY TAXI LEAGUE" },
+  ];
+
+  /* ---- Grounds (chosen before a match) ----
+     feel = how the ball runs on that ground, the same for both sides; null is
+     the original numbers above. night = floodlights, headlights and the odd
+     load-shedding brown-out (never by day). */
+  C.ARENAS = [
+    { id: "kasi", name: "KASI NIGHT", tag: "FLOODLIT", night: true, feel: null },
+    { id: "karoo", name: "KAROO DUST", tag: "SLOW BALL", night: false, feel: { roll: 0.85, bounce: 0.60 } },
+    { id: "coast", name: "BEACH BASH", tag: "SOFT BOUNCE", night: false, feel: { roll: 0.87, bounce: 0.52 } },
+    { id: "roof", name: "RANK ROOF", tag: "FAST BALL", night: false, feel: { roll: 0.94, bounce: 0.78 } },
+  ];
+
+  /* ---- Paint jobs for your taxi ----
+     need: null is free; otherwise the career number that opens it. None is
+     orange: that is the other side's colour. */
+  C.SKINS = [
+    { id: "blue", name: "AMANDLA BLUE", need: null },
+    { id: "pearl", name: "PEARL CHECK", need: null },
+    { id: "jacaranda", name: "JACARANDA", need: null },
+    { id: "zebra", name: "ZEBRA CROSS", need: { stat: "wins", n: 1 } },
+    { id: "shweshwe", name: "SHWESHWE", need: { stat: "goals", n: 5 } },
+    { id: "polka", name: "PINK POLKA", need: { stat: "wins", n: 3 } },
+    { id: "flames", name: "COLD FLAMES", need: { stat: "goals", n: 15 } },
+    { id: "neon", name: "NIGHT NEON", need: { stat: "wins", n: 6 } },
+    { id: "chrome", name: "CHROME KING", need: { stat: "goals", n: 30 } },
   ];
 
   /* ---- Storage ---- */
