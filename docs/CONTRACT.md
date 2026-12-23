@@ -6,6 +6,24 @@
 > additions to `RTL.audio`; they are marked **v2** below. Entity shapes, the sim,
 > the AI, events, the camera, the save key and the save format are unchanged.
 
+> **Contract version 3 (voice asks, Dec 2026).** Nothing above changed meaning; RELAXED and
+> CASUAL play exactly as before.
+> - `inp.ease` (set by main while a person drives): the sim uses the `C.EASE` handling
+>   numbers. SHARP and NEURAL now set it too.
+> - `RTL.ai.think` at SHARP and NEURAL also returns `moveVec` and `ease` (it drives the way
+>   a person does, and stands between the ball and its goal when you will get there first).
+>   `RTL.ai.TUNE` is the difficulty table, exposed for `tools/handling.js`.
+> - `match.feel = {roll, bounce} | null`: how the ball runs on the chosen ground, the same
+>   for both sides. `null` is the original ground.
+> - `03c_arenas.js` (new, after 03b): `RTL.arenas.thumb(id, w, h)`; it registers the other
+>   grounds with `RTL.art.addArena(id, def)`. `RTL.art` also gained `setArena(id)`,
+>   `look.theme`, `crowdFrames(style)`, `kit`, `setPaint(id)`, `paint`, and an optional
+>   fifth argument to `taxi(team, k, sq, angle, paintId)`.
+> - `C.ARENAS`, `C.SKINS`; `RTL.events.paintProgress(skin, stats)`, `paintOpen(id, stats)`;
+>   `RTL.input.shapeStick(x, y)`.
+> - Save: same `localStorage` key, two new fields `skin` and `arena`. Saves without them
+>   load unchanged.
+
 ## What this game is
 Isometric retro pixel car-soccer (Rocket-League-inspired, 100% original code/art/audio).
 You drive a minibus taxi, hit the ball into the opponent's goal. 5:00 match, first to

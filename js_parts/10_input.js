@@ -98,6 +98,14 @@ RTL.input = (function (C, m) {
   const onCtx = (e) => e.preventDefault();
 
   const STICK_R = 46;   // CSS px of thumb travel for full lock
+  const STICK_DEAD = 0.14, STICK_FULL = 0.85;   // a resting thumb does nothing; full speed just short of the edge
+  /* raw thumb offset (-1..1 each way) to what the taxi gets */
+  function shapeStick(x, y) {
+    const len = Math.hypot(x, y);
+    if (len <= STICK_DEAD) return { x: 0, y: 0 };
+    const k = Math.min(1, (len - STICK_DEAD) / (STICK_FULL - STICK_DEAD)) / len;
+    return { x: x * k, y: y * k };
+  }
   /* ---- touch (registered on overlay elements by 12_ui via RTL.input.bindTouch) ---- */
   function bindTouch(el) {
     const r = () => el.getBoundingClientRect();
@@ -117,11 +125,15 @@ RTL.input = (function (C, m) {
     const sMove = (e) => {
       for (const t of e.changedTouches) {
         if (t.identifier === touch.stick.id) {
-          const dx = t.clientX - touch.stick.cx, dy = t.clientY - touch.stick.cy;
-          const len = Math.hypot(dx, dy) || 1;
-          const cl = Math.min(len, STICK_R);
-          touch.stick.dx = (dx / len) * (cl / STICK_R);
-          touch.stick.dy = (dy / len) * (cl / STICK_R);
+          let dx = t.clientX - touch.stick.cx, dy = t.clientY - touch.stick.cy;
+          let len = Math.hypot(dx, dy) || 1;
+          if (len > STICK_R) {
+            /* the stick follows a thumb that wanders off, so turning back is a short move, not a long one */
+            touch.stick.cx += dx * (len - STICK_R) / len; touch.stick.cy += dy * (len - STICK_R) / len;
+            dx = dx * STICK_R / len; dy = dy * STICK_R / len; len = STICK_R;
+          }
+          touch.stick.dx = dx / STICK_R;
+          touch.stick.dy = dy / STICK_R;
           touch.stick.px = t.clientX; touch.stick.py = t.clientY;
         }
       }
@@ -171,8 +183,9 @@ RTL.input = (function (C, m) {
     if (k.right) steer += 1;
     /* touch stick overrides (stick up = throttle, left/right = steer) */
     if (touch.stick.id !== null) {
-      throttle = -touch.stick.dy;
-      steer = touch.stick.dx;
+      const v = shapeStick(touch.stick.dx, touch.stick.dy);
+      throttle = -v.y;
+      steer = v.x;
     }
     out.throttle = m.clamp(throttle, -1, 1);
     out.steer = m.clamp(steer, -1, 1);
@@ -223,5 +236,5 @@ RTL.input = (function (C, m) {
     state.camToggle = false; state.pauseToggle = false; state.enter = false; state.restart = false;
   }
 
-  return { state, touch, sample, attach, dispose, bindTouch, keyName, flush, STICK_R };
+  return { state, touch, sample, attach, dispose, bindTouch, keyName, flush, shapeStick, STICK_R, STICK_DEAD };
 })(RTL.C, RTL.mathx);

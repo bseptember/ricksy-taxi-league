@@ -94,5 +94,19 @@ RTL.events = (function (C, m, W) {
     return ft;
   }
 
-  return { goal, kickoffPose, describe, save, count, fullTime, BLUE_NAME, ORANGE_NAME };
+  /* ---------- paint jobs: what a career has opened ---------- */
+  function paintProgress(skin, stats) {
+    if (!skin.need) return { open: true, have: 0, need: 0, text: "FREE" };
+    const have = Math.min(skin.need.n, (stats && stats[skin.need.stat]) || 0);
+    const what = skin.need.stat === "wins" ? (skin.need.n > 1 ? "MATCHES" : "A MATCH") : "GOALS";
+    const text = skin.need.stat === "wins" && skin.need.n === 1 ? "WIN A MATCH" :
+      (skin.need.stat === "wins" ? "WIN " : "SCORE ") + skin.need.n + " " + what;
+    return { open: have >= skin.need.n, have: have, need: skin.need.n, text: text };
+  }
+  function paintOpen(id, stats) {
+    for (let i = 0; i < C.SKINS.length; i++) if (C.SKINS[i].id === id) return paintProgress(C.SKINS[i], stats).open;
+    return false;
+  }
+
+  return { goal, kickoffPose, describe, save, count, fullTime, paintProgress, paintOpen, BLUE_NAME, ORANGE_NAME };
 })(RTL.C, RTL.mathx, RTL.world);

@@ -11,11 +11,19 @@ RTL.ai = (function (C, m, W) {
    *  hesitate was a FREEZE PROBABILITY re-rolled at 30Hz: at 0.35 the RELAXED
    *  bot was frozen 50.8% of the match (1-(1-0.35/60)^30) — a brick, not a
    *  difficulty setting. Rescaled to real handicaps (8.4% / 4.3% / 1.4% / 0%). */
+  /*  drive:    false = tank keys (throttle + steer). true = it drives the way a person
+   *            does (a stick that points where it wants to go, on the same eased tyres).
+   *  keep:     when you will reach the ball first and it is within this many metres of
+   *            its goal, it stands on the line between the ball and the goal (0 = never).
+   *  gap:      how far off the ball it stands there.
+   *  boostAng: how nearly it must point at its target before it boosts (radians).
+   *  The two hard levels drive and keep goal, so they stay a match for a taxi that is
+   *  easier to drive than it was; RELAXED and CASUAL play as they always did.     */
   const TUNE = [
-    { noise: 7.0, speed: 0.62, hesitate: 0.06, boost: false, aerial: false, flip: false, reaction: 0.55 },
-    { noise: 3.0, speed: 0.80, hesitate: 0.03, boost: true, aerial: false, flip: false, reaction: 0.33 },
-    { noise: 1.2, speed: 0.92, hesitate: 0.01, boost: true, aerial: true, flip: false, reaction: 0.2 },
-    { noise: 0.3, speed: 1.0, hesitate: 0.0, boost: true, aerial: true, flip: true, reaction: 0.1 },
+    { noise: 7.0, speed: 0.62, hesitate: 0.06, boost: false, boostAng: 0.3, aerial: false, reaction: 0.55, drive: false, keep: 0, gap: 0 },
+    { noise: 3.0, speed: 0.80, hesitate: 0.03, boost: true, boostAng: 0.3, aerial: false, reaction: 0.33, drive: false, keep: 0, gap: 0 },
+    { noise: 1.2, speed: 0.85, hesitate: 0.01, boost: true, boostAng: 0.12, aerial: true, reaction: 0.2, drive: true, keep: C.PITCH_H, gap: 3 },
+    { noise: 0.3, speed: 1.0, hesitate: 0.0, boost: true, boostAng: 0.3, aerial: false, reaction: 0.1, drive: true, keep: C.PITCH_H, gap: 3 },
   ];
 
   /**
@@ -107,6 +115,17 @@ RTL.ai = (function (C, m, W) {
       ty = aimY - (tgy / gl2) * 1.2;
     }
 
+    /* a ball on its own roof goes to the goal */
+    if (t.drive && me.carrying) { tx = W.GOAL_CX; ty = atkGoalY; mode = "carry"; }
+    /* the other taxi gets there first: stand on the line from the ball to my goal */
+    else if (foe && !foe.carrying && !iAmClosest && (ball.y - myGoalY) * attackDir < t.keep) {
+      mode = "cover";
+      const kx = W.GOAL_CX - ball.x, ky = myGoalY - ball.y, kl = Math.hypot(kx, ky) || 1;
+      const off = Math.min(t.gap, kl * 0.8);
+      tx = ball.x + (kx / kl) * off;
+      ty = ball.y + (ky / kl) * off;
+    }
+
     /* DEAD-BALL CONTEST. Measured live: with the ball parked in a corner the
        bot idled at 0.5 m/s and never touched it — the chase target was the
        "1.2m behind the ball" point, so driving there never produced a
@@ -147,7 +166,7 @@ RTL.ai = (function (C, m, W) {
     if (Math.abs(diffAng) > 1.2 && mySpeed > 14 && dist < 14) out.brake = true;
 
     /* ------- boost ------- */
-    if (t.boost && Math.abs(diffAng) < 0.3 && dist > 8 && me.boost > 10) out.boost = true;
+    if (t.boost && Math.abs(diffAng) < t.boostAng && dist > 8 && me.boost > 10) out.boost = true;
 
     /* ------- shoot ------- */
     const ballAhead = (ball.x - me.x) * Math.cos(me.heading) + (ball.y - me.y) * Math.sin(me.heading);
@@ -199,12 +218,9 @@ RTL.ai = (function (C, m, W) {
       out.boost = out.carry && me.boost > 20;
     }
 
-    /* ------- aerial / flip (high diff) ------- */
+    /* ------- aerial ------- */
     if (t.aerial && ball.z > 1.2 && ball.z < 3.5 && ballDist < 5 && Math.abs(diffAng) < 0.6) {
       out.jump = true;
-    }
-    if (t.flip && ballDist < 3.2 && ballAhead > 1 && Math.abs(diffAng) < 0.25 && mySpeed > 14 && me.onGround && rng() < 0.3) {
-      out.jump = true; // flip into the ball for power (sim treats second jump as flip)
     }
 
     /* kickoff special: full send */
@@ -236,8 +252,18 @@ RTL.ai = (function (C, m, W) {
       if (us.still > 0.7) { us.phase = 1; us.left = 1.0; us.side = -us.side; us.still = 0; }
     } else us.still = 0;
 
+    if (t.drive) {
+      /* the same stick and tyres a person has; backing off and swinging out as above */
+      let a = want;
+      if (us.phase === 1) a = me.heading + Math.PI - us.side * 0.5;
+      else if (us.phase === 2) a = me.heading + us.side * Math.PI / 2;
+      out.moveVec = { x: Math.cos(a) * t.speed, y: Math.sin(a) * t.speed };
+      out.ease = true;
+      out.throttle = t.speed; out.steer = 0; out.brake = false;
+    }
+
     return out;
   }
 
-  return { think };
+  return { think, TUNE };
 })(RTL.C, RTL.mathx, RTL.world);

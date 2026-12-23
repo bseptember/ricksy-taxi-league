@@ -85,7 +85,7 @@ RTL.render = (function (C, m, W, S, A) {
 
   /* ================= ground ================= */
   function drawGround(ctx) {
-    ctx.fillStyle = TV.night;
+    ctx.fillStyle = A.look.theme.sky;
     ctx.fillRect(rc.x0, rc.y0, rc.w, rc.h);
     const T = A.T;
     if (T.surround) plane(ctx, T.surround, 0, 0, T.surW, T.surH, -A.SUR_M, -A.SUR_M, 0, 1 / A.SUR_T, 0, 0, 0, 1 / A.SUR_T, 0);
@@ -169,7 +169,7 @@ RTL.render = (function (C, m, W, S, A) {
     for (let i = 0; i < 3; i++) {
       const on = view.rm ? 1 : ((Math.floor(view.time * 4) % 3) === i ? 1 : 0.4);
       const y = 60 + i * 8;
-      ctx.fillStyle = "rgba(255,210,63," + (a * 0.85 * on).toFixed(2) + ")";
+      ctx.fillStyle = "rgba(" + A.look.theme.arrow + "," + (a * 0.85 * on).toFixed(2) + ")";
       ctx.beginPath();
       pt(gx - 0.7, y, true); pt(gx + 0.7, y); pt(gx + 0.7, y + 3); pt(gx + 2, y + 3);
       pt(gx, y + 5.4); pt(gx - 2, y + 3); pt(gx - 0.7, y + 3);
@@ -245,8 +245,8 @@ RTL.render = (function (C, m, W, S, A) {
     if (hi < rc.x0 - 4 || lo > rc.x0 + rc.w + 4) return;
     if (far) {
       /* front wall faces the camera */
-      quad(ctx, "#1a2333", fx, fy, 0, fx + ex, fy + ey, 0, fx + ex, fy + ey, zf, fx, fy, zf);
-      quad(ctx, "#55647c", fx, fy, zf - 0.25, fx + ex, fy + ey, zf - 0.25, fx + ex, fy + ey, zf, fx, fy, zf);
+      quad(ctx, A.look.theme.wall, fx, fy, 0, fx + ex, fy + ey, 0, fx + ex, fy + ey, zf, fx, fy, zf);
+      quad(ctx, A.look.theme.lip, fx, fy, zf - 0.25, fx + ex, fy + ey, zf - 0.25, fx + ex, fy + ey, zf, fx, fy, zf);
     }
     const hype = view.juice ? view.juice.hype : 0;
     let fr;
@@ -273,7 +273,7 @@ RTL.render = (function (C, m, W, S, A) {
     ident(ctx);
     if (!far) {
       /* a pale concrete lip where the terrace meets the track */
-      quad(ctx, "#55647c", fx, fy, 0, fx + ex, fy + ey, 0, fx + ex, fy + ey, zf, fx, fy, zf);
+      quad(ctx, A.look.theme.lip, fx, fy, 0, fx + ex, fy + ey, 0, fx + ex, fy + ey, zf, fx, fy, zf);
     }
   }
 
@@ -285,10 +285,14 @@ RTL.render = (function (C, m, W, S, A) {
     for (let i = 0; i < 4; i++) {
       const mx = MASTS[i][0], my = MASTS[i][1];
       if (depth(mx, my) > mid - 20) continue;         // only masts behind the play
-      proj(mx, my, 0, P); proj(mx, my, MAST_H, Q);
+      /* palms and windmills are shorter than the lamp masts, so their heads are in the picture */
+      proj(mx, my, 0, P); proj(mx, my, A.look.theme.masts === "lamps" ? MAST_H : 7.5, Q);
       if (!onScreen(Q.x, Q.y, 40) && !onScreen(P.x, P.y, 40)) continue;
       const x = Math.round(P.x), yb = Math.round(P.y), yt = Math.round(Q.y);
       const kk = Math.max(1, Math.round(rc.k / 6));
+      const stands = A.look.theme.masts;
+      if (stands === "palm") { drawPalm(ctx, view, x, yb, yt, kk, i); continue; }
+      if (stands === "windmill") { drawWindmill(ctx, view, x, yb, yt, kk, i); continue; }
       ctx.fillStyle = "#070a10"; ctx.fillRect(x - kk - 1, yt, kk * 2 + 2, yb - yt);
       ctx.fillStyle = "#3c4a61"; ctx.fillRect(x - kk, yt, kk, yb - yt);
       ctx.fillStyle = "#232d3e"; ctx.fillRect(x, yt, kk, yb - yt);
@@ -309,6 +313,39 @@ RTL.render = (function (C, m, W, S, A) {
         ctx.fillRect(x - 1, yt - lh - 4, 1, lh + 7);
       }
     }
+  }
+
+  /* by day the corners hold something else than lamps */
+  function drawPalm(ctx, view, x, yb, yt, kk, i) {
+    const r = Math.max(8, Math.round(rc.k * 2.6)), sway = view.rm ? 0 : Math.round(Math.sin(view.time * 1.3 + i) * kk);
+    const lean = (i & 1) ? -1 : 1;
+    for (let y = yb; y > yt; y -= 3) {
+      const bend = Math.round(lean * kk * 3 * Math.pow((yb - y) / Math.max(1, yb - yt), 2));
+      ctx.fillStyle = "#070a10"; ctx.fillRect(x + bend - kk - 1, y - 3, kk * 2 + 2, 3);
+      ctx.fillStyle = (y / 3) & 1 ? "#8a5a30" : "#a8713c"; ctx.fillRect(x + bend - kk, y - 3, kk * 2, 3);
+    }
+    const tx = x + lean * kk * 3 + sway;
+    const leaf = [[-1, 0.25], [-0.85, -0.35], [-0.3, -0.65], [0.3, -0.65], [0.85, -0.35], [1, 0.25]];
+    for (let l = 0; l < leaf.length; l++) {
+      const ex = tx + leaf[l][0] * r * 1.3, ey = yt + leaf[l][1] * r;
+      pline(ctx, tx, yt, ex, ey, kk + 2, "#0c3a24");
+      pline(ctx, tx, yt - 1, ex, ey - 1, kk + 1, l & 1 ? "#2fae5c" : "#1f8a4a");
+    }
+    ctx.fillStyle = "#6b4226"; ctx.fillRect(tx - kk - 1, yt - 1, kk * 2 + 2, kk * 2);
+  }
+  function drawWindmill(ctx, view, x, yb, yt, kk, i) {
+    const r = Math.max(8, Math.round(rc.k * 2.2)), top = yt + Math.round(r * 0.3);
+    pline(ctx, x - kk * 4, yb, x, top, kk, "#3a2718");
+    pline(ctx, x + kk * 4, yb, x, top, kk, "#3a2718");
+    pline(ctx, x - kk * 3, yb - (yb - top) * 0.25, x + kk * 2, yb - (yb - top) * 0.5, 1, "#3a2718");
+    pline(ctx, x + kk * 3, yb - (yb - top) * 0.25, x - kk * 2, yb - (yb - top) * 0.5, 1, "#3a2718");
+    const turn = view.rm ? 0.4 : view.time * 1.1 + i;
+    for (let b = 0; b < 8; b++) {
+      const a = turn + b * m.TAU / 8;
+      pline(ctx, x, top, x + Math.cos(a) * r, top + Math.sin(a) * r, kk + 1, "#3a2718");
+      pline(ctx, x, top, x + Math.cos(a) * r * 0.92, top + Math.sin(a) * r * 0.92, kk, b & 1 ? "#e1e4e6" : "#a7aeb4");
+    }
+    ctx.fillStyle = "#b8442f"; ctx.fillRect(x - kk - 1, top - kk - 1, kk * 2 + 2, kk * 2 + 2);
   }
 
   /* ================= goals ================= */
@@ -363,14 +400,16 @@ RTL.render = (function (C, m, W, S, A) {
   function carShadows(ctx, view, car) {
     if (car.demo.active) return;
     const lit = view.lightFlicker == null ? 1 : view.lightFlicker;
-    const n = view.q > 0 ? 4 : 1;
+    const sun = A.look.theme.sun;                    // one hard shadow by day
+    const n = view.q > 0 && !sun ? 4 : 1;
     const hx = Math.cos(car.heading) * 2.15, hy = Math.sin(car.heading) * 2.15;
     const wx = -Math.sin(car.heading) * 0.98, wy = Math.cos(car.heading) * 0.98;
     const zEff = car.z + 1.0;
-    ctx.fillStyle = "rgba(4,10,8," + (0.16 * lit + 0.04).toFixed(3) + ")";
+    ctx.fillStyle = "rgba(4,10,8," + (sun ? 0.3 : 0.16 * lit + 0.04).toFixed(3) + ")";
     for (let i = 0; i < n; i++) {
       let ox = 0, oy = 0;
-      if (n > 1) {
+      if (sun) { ox = sun[0] * zEff; oy = sun[1] * zEff; }
+      else if (n > 1) {
         const f = zEff / (LIGHT_Z - zEff);
         ox = (car.x - MASTS[i][0]) * f; oy = (car.y - MASTS[i][1]) * f;
       }
@@ -399,11 +438,13 @@ RTL.render = (function (C, m, W, S, A) {
     const b = view.ball, lit = view.lightFlicker == null ? 1 : view.lightFlicker;
     const z = Math.max(0, b.z - C.BALL_RADIUS);
     const r = ballDrawR(rc.k);
-    const n = view.q > 0 ? 4 : 0;
-    ctx.fillStyle = "rgba(4,10,8," + (0.17 * lit + 0.03).toFixed(3) + ")";
+    const sun = A.look.theme.sun;
+    const n = sun ? 1 : view.q > 0 ? 4 : 0;
+    ctx.fillStyle = "rgba(4,10,8," + (sun ? 0.3 : 0.17 * lit + 0.03).toFixed(3) + ")";
     for (let i = 0; i < n; i++) {
       const f = (z + 0.5) / (LIGHT_Z + 14 - z);
-      proj(b.x + (b.x - MASTS[i][0]) * f, b.y + (b.y - MASTS[i][1]) * f, 0, P);
+      if (sun) proj(b.x + sun[0] * (z + 1), b.y + sun[1] * (z + 1), 0, P);
+      else proj(b.x + (b.x - MASTS[i][0]) * f, b.y + (b.y - MASTS[i][1]) * f, 0, P);
       ctx.beginPath(); ctx.ellipse(P.x, P.y, r * 0.95, r * 0.95 * rc.sq, 0, 0, m.TAU); ctx.fill();
     }
     const fade = m.clamp(1 - z / 14, 0.3, 1);
@@ -412,7 +453,7 @@ RTL.render = (function (C, m, W, S, A) {
     ctx.beginPath(); ctx.ellipse(P.x, P.y, r * (0.55 + 0.4 * fade), r * (0.55 + 0.4 * fade) * rc.sq, 0, 0, m.TAU); ctx.fill();
   }
   function headlights(ctx, car, strength) {
-    if (car.demo.active || car.z > 2.5) return;
+    if (car.demo.active || car.z > 2.5 || A.look.theme.sun) return;
     const hx = Math.cos(car.heading), hy = Math.sin(car.heading);
     const ox = car.x + hx * 2.1, oy = car.y + hy * 2.1;
     for (let pass = 0; pass < 2; pass++) {
@@ -502,6 +543,23 @@ RTL.render = (function (C, m, W, S, A) {
     ctx.fillRect(Math.round(P.x), Math.round(P.y) - 1, 1, 3);
   }
 
+  /* the ring you would have to be inside: shown for a moment after a miss */
+  function drawReach(ctx, view) {
+    const g = view.juice ? view.juice.reach : null;
+    if (!g || !(g.t > 0)) return;
+    proj(g.x, g.y, 0, P);
+    const r = g.r * rc.k, a = Math.min(1, g.t / 0.2);
+    ctx.globalAlpha = a * 0.25;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.ellipse(P.x, P.y, r, r * rc.sq, 0, 0, m.TAU); ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = "#0b0f18"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(P.x, P.y, r, r * rc.sq, 0, 0, m.TAU); ctx.stroke();
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(P.x, P.y, r, r * rc.sq, 0, 0, m.TAU); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
   /* ================= particles ================= */
   const CONF = ["#ffd23f", "#e5383b", "#f4f1e4", "#3ddc6b", "#2f8fff", "#ff8a1f"];
   const SPARK = ["#ffffff", "#fff3c4", "#ffd23f", "#ff8a1f", "#a8480f"];
@@ -580,6 +638,7 @@ RTL.render = (function (C, m, W, S, A) {
     if (view.q > 0) for (let i = 0; i < cars.length; i++) headlights(ctx, cars[i], 1);
     for (let i = 0; i < cars.length; i++) carShadows(ctx, view, cars[i]);
     ballShadows(ctx, view);
+    drawReach(ctx, view);
     drawGuide(ctx, view);
 
     if (g0far) drawGoal(ctx, view, 0, 1);

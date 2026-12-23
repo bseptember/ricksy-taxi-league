@@ -6,7 +6,7 @@ const path = require("path");
 const ROOT = path.join(__dirname, "..");
 
 const FILES = [
-  "01_constants.js", "02_math.js", "03_sprites.js", "03b_art.js", "04_audio.js",
+  "01_constants.js", "02_math.js", "03_sprites.js", "03b_art.js", "03c_arenas.js", "04_audio.js",
   "05_world.js", "06_sim.js", "07_ai.js", "08_events.js",
   "09_render.js", "10_input.js", "11_camera.js", "12_ui.js",
 ];
@@ -235,9 +235,13 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   Q.frame(16);
   ok(has(ids(), ["playMatch", "freePlay", "controls", "settings", "home", "toggleSound"]), "title: play, free play, controls, settings, hub link, sound");
   M.act("playMatch"); Q.frame(32);
+  ok(M.S.screen === "arena" && M.S.focus === "arenaNext" &&
+     has(ids(), ["arena:kasi", "arena:karoo", "arena:coast", "arena:roof", "arenaNext", "menu"]), "PLAY MATCH shows the grounds, NEXT focused, BACK present");
+  M.act("arenaNext"); Q.frame(40);
   ok(M.S.screen === "matchSetup" && M.S.focus === "kickoff" &&
-     has(ids(), ["kickoff", "menu", "diff:0", "diff:3", "assisted", "classic"]), "setup: KICK OFF focused (two presses to play), BACK present");
-  ok(Q.backAction() === true && M.S.screen === "menu", "Back closes the setup sheet");
+     has(ids(), ["kickoff", "arenaBack", "diff:0", "diff:3", "assisted", "classic"]), "setup: KICK OFF focused, BACK present");
+  ok(Q.backAction() === true && M.S.screen === "arena", "Back on the setup sheet goes back to the grounds");
+  ok(Q.backAction() === true && M.S.screen === "menu", "Back on the grounds goes to the title");
   M.act("settings"); Q.frame(48);
   ok(has(ids(), ["toggleSound", "toggleGuides", "cycleCam", "toggleTouch", "menu"]), "settings: four switches + BACK");
   Q.backAction();
@@ -253,12 +257,15 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   ok(pushes.length === 0, "no history entry is written on the title");
   M.act("playMatch"); press(); press();
   ok(pushes.length === 1 && Q.nav.depth === 1, "a sheet holds exactly one entry however many presses");
+  M.act("arenaNext"); press(); press();
+  ok(pushes.length === 2 && Q.nav.depth === 2, "the setup sheet over the grounds holds two, one for each Back");
   M.act("kickoff");
   ok(M.S.screen === "playing" && Q.match.mode === "match", "KICK OFF starts the match");
   press();
   ok(Q.nav.depth === 3, "ONE press in a run banks all three entries, so Back x3 with no touch stays on the site");
   press(); press(); press();
   ok(pushes.length === 3 && Q.nav.depth === 3, "a run banks up to three entries, one per press");
+  /* (two were already in hand from the grounds and setup sheets) */
   const before = pushes.length;
   pop(2);
   ok(M.S.screen === "playing" && M.S.paused === true && pushes.length === before, "Back during a run pauses; popstate writes nothing");
@@ -297,8 +304,8 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   Q.endMatch();
   ok(M.S.fullTime.verdict === "YOU LOSE" && M.S.stats.losses === 1 && M.S.stats.form.slice(-2) === "WL", "a defeat lands as YOU LOSE and joins the form line");
   ok(saved && saved.k === RTL.C.SAVE_KEY &&
-     ["muted", "guides", "defaultCam", "difficulty", "assisted", "stats", "forceTouch"].every((k) => k in saved.v) &&
-     Object.keys(saved.v).length === 7, "save key and format unchanged");
+     ["muted", "guides", "defaultCam", "difficulty", "assisted", "stats", "forceTouch", "skin", "arena"].every((k) => k in saved.v) &&
+     Object.keys(saved.v).length === 9, "same save key: the seven old fields plus skin and arena");
   ok(Q.backAction() && M.S.screen === "menu", "Back on full time returns to the title");
 
   /* HUD draws in every layout without throwing */
@@ -323,7 +330,9 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
     const key = (kc) => listeners.keydown.forEach((f) => f({ keyCode: kc, preventDefault() {} }));
     const screens = [
       ["title", () => { M.act("menu"); }],
-      ["setup", () => { M.act("menu"); M.act("playMatch"); }],
+      ["grounds", () => { M.act("menu"); M.act("playMatch"); }],
+      ["setup", () => { M.act("menu"); M.act("playMatch"); M.act("arenaNext"); }],
+      ["my taxi", () => { M.act("menu"); M.act("garage"); }],
       ["settings", () => { M.act("menu"); M.act("settings"); }],
       ["how to play", () => { M.act("menu"); M.act("controls"); }],
       ["pause", () => { M.startMatch("match"); M.act("pause"); }],
@@ -361,17 +370,87 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
     /* OK presses the focused control; Back (10009) closes a sheet */
     M.act("menu"); Q.frame(tick += 16);
     key(13); Q.frame(tick += 16);
-    ok(M.S.screen === "matchSetup", "OK on the title opens the setup sheet");
+    ok(M.S.screen === "arena", "OK on the title opens the grounds");
     key(10009);
     ok(M.S.screen === "menu", "the remote's Back key closes it");
-    Q.frame(tick += 16); key(13); Q.frame(tick += 16); key(13);
-    ok(M.S.screen === "playing" && Q.match.mode === "match", "OK, OK from the title is a match");
+    Q.frame(tick += 16); key(13); Q.frame(tick += 16); key(13); Q.frame(tick += 16); key(13);
+    ok(M.S.screen === "playing" && Q.match.mode === "match", "OK, OK, OK from the title is a match");
     key(10009);
     ok(M.S.paused === true, "Back during play pauses");
     key(8);
     ok(M.S.paused === false, "Backspace resumes");
     M.act("menu");
   }
+}
+
+/* grounds, paint jobs and what the save keeps */
+{
+  const M = RTL.main, Q = M.QA, C = RTL.C;
+  console.log("-- grounds and paint jobs");
+  ok(C.ARENAS.length >= 4 && C.SKINS.length >= 7, C.ARENAS.length + " grounds, " + C.SKINS.length + " paint jobs");
+  ok(C.SKINS.filter((k) => !k.need).length >= 3 && C.SKINS.filter((k) => k.need).length >= 3, "a few are free, the rest are earned by wins or goals");
+  const fresh = { played: 0, wins: 0, goals: 0 };
+  ok(RTL.events.paintOpen("pearl", fresh) && !RTL.events.paintOpen("zebra", fresh) && RTL.events.paintOpen("zebra", { wins: 1 }) &&
+     !RTL.events.paintOpen("chrome", { goals: 29 }) && RTL.events.paintOpen("chrome", { goals: 30 }) && !RTL.events.paintOpen("nonsense", fresh),
+     "a career opens them at the stated number and not before");
+
+  const stored = {};
+  global.localStorage.setItem = (k, v) => { stored[k] = v; };
+  global.localStorage.getItem = (k) => (k in stored ? stored[k] : null);
+  /* a save written by the game before grounds and paint jobs existed */
+  stored[C.SAVE_KEY] = JSON.stringify({ muted: false, guides: false, defaultCam: "BALL", difficulty: 3, assisted: false,
+    stats: { played: 9, wins: 4, goals: 17, conceded: 8, losses: 3, draws: 2, form: "WLDWW" }, forceTouch: false });
+  M.S.skin = "neon"; M.S.arena = "roof";
+  M.load();
+  ok(M.S.stats.wins === 4 && M.S.stats.goals === 17 && M.S.difficulty === 3 && M.S.assisted === false && M.S.guides === false && M.S.defaultCam === "BALL",
+    "an old save loads with its record and settings untouched");
+  ok(M.S.skin === "blue" && M.S.arena === "kasi", "and starts on the old ground in the old blue");
+  M.act("menu"); M.act("garage");
+  M.act("skin:chrome");
+  ok(M.S.preview === "chrome" && M.S.skin === "blue", "a locked paint job can be looked at but not worn");
+  M.act("skin:shweshwe");
+  ok(M.S.skin === "shweshwe" && RTL.art.paint.current === "shweshwe", "an earned one goes straight onto the taxi (17 goals opens SHWESHWE)");
+  M.act("menu"); M.act("playMatch"); M.act("arena:coast");
+  ok(M.S.arena === "coast" && RTL.art.look.theme.id === "coast" && Q.match.feel === C.ARENAS[2].feel, "picking a ground dresses it and sets how the ball runs");
+  const again = JSON.parse(stored[C.SAVE_KEY]);
+  ok(again.skin === "shweshwe" && again.arena === "coast" && again.stats.wins === 4, "both are saved beside the old record");
+  M.S.skin = "blue"; M.S.arena = "kasi"; M.load();
+  ok(M.S.skin === "shweshwe" && M.S.arena === "coast", "and come back after a reload");
+  stored[C.SAVE_KEY] = JSON.stringify(Object.assign({}, again, { skin: "chrome", arena: "moon" }));
+  M.load();
+  ok(M.S.skin === "blue" && M.S.arena === "kasi", "a paint job not yet earned, or a ground that does not exist, falls back");
+
+  /* winning opens paint jobs and the full-time card says so */
+  M.S.stats = { played: 0, wins: 0, goals: 0, conceded: 0 }; M.S.arena = "karoo";
+  {
+    /* the game hands the hard bot its stick: facing east, it still heads straight for a ball to the north */
+    const was = M.S.difficulty;
+    M.S.difficulty = 3; M.startMatch("match"); Q.match.state = "play"; Q.match.stateT = 0;
+    Object.assign(Q.cars[1], { x: 34, y: 80, vx: 0, vy: 0, heading: 0 });
+    Object.assign(Q.cars[0], { x: 5, y: 5, vx: 0, vy: 0 });
+    Object.assign(Q.ball, { x: 34, y: 55, vx: 0, vy: 0 });
+    for (let k = 1; k <= 30; k++) Q.frame(40000 + k * 16);
+    ok(Q.cars[1].vy < -3 && Math.abs(Q.cars[1].vx) < -Q.cars[1].vy, "the hard bot drives the way a person does (" + Q.cars[1].vx.toFixed(1) + ", " + Q.cars[1].vy.toFixed(1) + " m/s)");
+    M.S.difficulty = was;
+  }
+  M.startMatch("match");
+  Q.match.score.blue = 6; Q.match.score.orange = 0;
+  Q.endMatch();
+  ok(M.S.fullTime.unlocked.join() === "ZEBRA CROSS,SHWESHWE", "a 6-0 first win opens ZEBRA CROSS and SHWESHWE (" + M.S.fullTime.unlocked.join() + ")");
+  M.startMatch("free"); Q.match.score.blue = 40; Q.endMatch();
+  ok(M.S.fullTime.unlocked.length === 0 && M.S.stats.goals === 6, "free play opens nothing");
+
+  /* every ground plays: no brown-outs by day, both sides on the same turf, and the game still scores */
+  for (const a of C.ARENAS) {
+    M.S.arena = a.id; M.S.stats = fresh;
+    let dim = 0;
+    for (let i = 0; i < 24; i++) { M.startMatch("match"); if (M.S.lightFlicker < 1) dim++; }
+    ok(a.night ? true : dim === 0, a.name + ": " + (a.night ? "brown-outs allowed at night (" + dim + " of 24 kickoffs)" : "no brown-out by day"));
+    let drew = true;
+    try { Q.frame(9000); Q.draw(); M.act("menu"); Q.frame(9016); Q.draw(); } catch (e) { drew = false; console.log(e); }
+    ok(drew, a.name + ": match and title draw");
+  }
+  M.S.arena = "kasi"; M.S.skin = "blue"; M.act("menu");
 }
 
 /* frame cost: a taxi facing must never be ray-cast in the middle of a frame once the idle warm-up has run, and
@@ -407,6 +486,19 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
     for (let f = 0; f < 120; f++) { A.frameStart(); for (let d = 0; d < A.DIRS; d++) A.taxi("orange", 9, 0.8, d / A.DIRS * Math.PI * 2); }
     ok(A.stats.cells - c0 >= A.DIRS, "and over later frames every facing still gets built (" + (A.stats.cells - c0) + ")");
   } else ok(false, "art exposes frameStart()");
+}
+
+/* seen on a phone: a finger on BACK brought up the title, and the same tap then opened the iMidlalo link under it */
+{
+  const got = {};
+  const link = { addEventListener: (n, f) => { got[n] = f; } };
+  const click = (detail) => { let stopped = false; if (got.click) got.click({ detail, preventDefault: () => { stopped = true; } }); return got.click ? stopped : null; };
+  if (RTL.main.guardLink) RTL.main.guardLink(link);
+  ok(click(1) === true, "a tap that began on another screen does not open the iMidlalo link");
+  if (got.pointerdown) got.pointerdown({});
+  ok(click(1) === false, "a tap that begins on the link opens it");
+  ok(click(1) === true, "and the next stray one is stopped again");
+  ok(click(0) === false, "Enter from a keyboard or a remote still opens it");
 }
 
 console.log("\n==============================");

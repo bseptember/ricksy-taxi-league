@@ -189,7 +189,99 @@ RTL.art = (function (C, m, S) {
     orange[M_ROOF] = ramp("#c45410", "#f47c14", "#ff8a1f", "#ffa040");
     orange[M_MARKA] = orange[M_ROOF]; orange[M_MARKB] = white;
     RAMPS.blue = blue; RAMPS.orange = orange;
+    buildPaints(blue, white);
   }
+
+  /* ---------- paint jobs for the player's taxi (C.SKINS) ----------
+     A paint is a ramp set plus, for most, a pattern: fn(material, x, y, z) in
+     the taxi's own metres returns another ramp for that voxel, or nothing.
+     Glass, wheels, lamps and the sign never change, and none of them is
+     orange: that is the other side. */
+  const PATTERNS = {};
+  const PAINT = { current: "blue" };
+  function cellHash(x, y, z, s) { return h2(Math.floor((x + 8) / s) * 31 + Math.floor((z + 8) / s), Math.floor((y + 8) / s)); }
+  function buildPaints(blue, white) {
+    const job = function (id, parts, pattern) {
+      const set = {};
+      for (const k in blue) set[k] = blue[k];
+      for (const k in parts) set[k] = parts[k];
+      RAMPS[id] = set;
+      if (pattern) PATTERNS[id] = pattern;
+    };
+    const painted = function (mt) { return mt === M_BODY || mt === M_ROOF || mt === M_MARKA || mt === M_MARKB || mt === M_STRIPE; };
+    const solidPaint = function (body, roof, mark, cross, stripe) {
+      const o = {};
+      o[M_BODY] = body; o[M_ROOF] = roof; o[M_MARKA] = mark; o[M_MARKB] = cross; o[M_STRIPE] = stripe;
+      return o;
+    };
+
+    const royal = ramp("#123a78", "#1b59b8", "#2f8fff", "#6cb6ff");
+    const pearlW = ramp("#8b93a5", "#c3cbd9", "#f4f6f2", "#ffffff");
+    job("pearl", solidPaint(pearlW, ramp("#aeb6c6", "#dbe0ea", "#f8f9f5", "#ffffff"), royal, royal, pearlW), function (mt, x, y, z) {
+      if (mt !== M_STRIPE) return null;
+      return ((Math.floor((x + 8) / 0.3) + (z > 0.915 ? 1 : 0)) & 1) ? royal : null;
+    });
+
+    const jac = ramp("#2c1458", "#4f2a9a", "#7c4dd8", "#a884f0");
+    const bloom = ramp("#8a63c4", "#b992ee", "#e0c4ff", "#f6eaff");
+    job("jacaranda", solidPaint(jac, ramp("#4f2a9a", "#7c4dd8", "#9566e8", "#b48cf6"), bloom, jac, pearlW), function (mt, x, y, z) {
+      return painted(mt) && mt !== M_STRIPE && cellHash(x, y, z, 0.16) < 0.11 ? bloom : null;
+    });
+
+    const ink = ramp("#05070a", "#0d1017", "#181c24", "#2a303c");
+    job("zebra", solidPaint(pearlW, pearlW, pearlW, pearlW, pearlW), function (mt, x, y, z) {
+      if (!painted(mt)) return null;
+      return m.mod(x + z * 0.6 + Math.abs(y) * 0.45, 0.72) < 0.32 ? ink : null;
+    });
+
+    const indigo = ramp("#0b1238", "#16216a", "#25349c", "#3d52c4");
+    const cream = ramp("#a59a78", "#d6cba4", "#f6eed0", "#fffbe8");
+    job("shweshwe", solidPaint(indigo, indigo, indigo, indigo, cream), function (mt, x, y, z) {
+      if (!painted(mt) || mt === M_STRIPE) return null;
+      const v = mt === M_ROOF || mt === M_MARKA || mt === M_MARKB ? y : z;
+      const col = Math.floor((x + 8) / 0.3);
+      return m.mod(x + 8, 0.3) < 0.13 && m.mod(v + (col & 1) * 0.15 + 8, 0.3) < 0.13 ? cream : null;
+    });
+
+    const pink = ramp("#7a1650", "#c22a7e", "#ff4fa8", "#ff8cc6");
+    job("polka", solidPaint(pink, ramp("#c22a7e", "#ee3f98", "#ff5cb0", "#ff94ca"), pink, pink, pearlW), function (mt, x, y, z) {
+      if (!painted(mt) || mt === M_STRIPE) return null;
+      const v = mt === M_ROOF || mt === M_MARKA || mt === M_MARKB ? y : z;
+      const col = Math.floor((x + 8) / 0.66);
+      const dx = m.mod(x + 8, 0.66) - 0.33, dv = m.mod(v + (col & 1) * 0.33 + 8, 0.66) - 0.33;
+      return dx * dx + dv * dv < 0.042 ? pearlW : null;
+    });
+
+    const navy = ramp("#070c1c", "#0e1a38", "#182c58", "#2a4680");
+    const ice = ramp("#0f6a86", "#18a6c8", "#3fe0f6", "#a8f4ff");
+    const hot = ramp("#7fbccd", "#b6e6f0", "#e6fdff", "#ffffff");
+    job("flames", solidPaint(navy, navy, navy, navy, ice), function (mt, x, y, z) {
+      if (!painted(mt)) return null;
+      const v = mt === M_ROOF || mt === M_MARKA || mt === M_MARKB ? y * 1.4 : z;
+      const tongue = Math.abs(((v * 3.1 + 40) % 2) - 1);      // zig-zag, one tongue per 0.65 m
+      const reach = 1.55 - tongue * 2.3;                       // how far back this tongue licks
+      if (x > 1.55 - tongue * 0.6) return hot;
+      return x > reach ? ice : null;
+    });
+
+    const black = ramp("#04050a", "#0a0c16", "#141828", "#232a44");
+    const cyan = ramp("#0f8a86", "#19c8c0", "#35fff0", "#c0fffa");
+    const magenta = ramp("#8a1488", "#c81ec4", "#ff39f4", "#ffb0fb");
+    job("neon", solidPaint(black, black, magenta, black, cyan), function (mt, x, y, z) {
+      if (mt === M_BODY) return z > 0.56 && z < 0.68 ? magenta : null;
+      if (mt === M_ROOF || mt === M_MARKB) return Math.abs(y) > 0.66 ? cyan : null;
+      return null;
+    });
+
+    const steel = ramp("#4a5568", "#8994a8", "#c4cedd", "#eef3fb");
+    const shine = ramp("#aeb9cc", "#dbe4f2", "#ffffff", "#ffffff");
+    const gun = ramp("#1c2230", "#30394c", "#4a566c", "#6c7a94");
+    job("chrome", solidPaint(steel, steel, gun, steel, gun), function (mt, x, y, z) {
+      if (mt !== M_BODY && mt !== M_ROOF && mt !== M_MARKB) return null;
+      return m.mod(x - z * 1.1 + y * 0.5, 1.25) < 0.24 ? shine : null;
+    });
+  }
+  function setPaint(id) { PAINT.current = (id === "blue" || PATTERNS[id]) ? id : "blue"; }
 
   const DIRS = 48;
   const atlases = {};
@@ -229,7 +321,7 @@ RTL.art = (function (C, m, S) {
     const ang = dir * m.TAU / DIRS;
     const ca = Math.cos(ang), sa = Math.sin(ang);
     const k = a.k, sq = a.sq, cw = a.cw, ch = a.ch, buf = a.buf, matB = a.mat, dep = a.dep;
-    const rmp = RAMPS[a.team];
+    const rmp = RAMPS[a.team], pattern = PATTERNS[a.team];
     const zTop = NZ * VX;
     const dz = VX * 0.5 / Math.sqrt(1 + 1 / (sq * sq));
     const steps = Math.ceil(zTop / dz);
@@ -264,7 +356,8 @@ RTL.art = (function (C, m, S) {
             let s = d > 0.7 ? 3 : d > 0.22 ? 2 : d > -0.1 ? 1 : 0;
             if (mt === M_BODY && nz === 0 && z < 0.8 && s > 0) s--;       // sills sit in shade
             if (mt === M_GLASS && nz === 0) s = ((ix + iz) % 5 === 0) ? 3 : (s > 1 ? 1 : s);   // glint
-            buf[o] = rmp[mt][s];
+            const other = pattern ? pattern(mt, lx, ly, z) : null;
+            buf[o] = other ? other[s] : rmp[mt][s];
             matB[o] = mt; dep[o] = ry;
             break;
           }
@@ -311,8 +404,8 @@ RTL.art = (function (C, m, S) {
    * facing angle (car heading + camera yaw). Returns a shared descriptor:
    * {cv, sx, sy, w, h, ax, ay} — (ax, ay) is the ground-centre anchor.
    */
-  function taxi(team, k, sq, angle) {
-    let a = getAtlas(team === "orange" ? "orange" : "blue", quantK(k), quantSq(sq));
+  function taxi(team, k, sq, angle, paintId) {
+    let a = getAtlas(team === "orange" ? "orange" : (paintId || PAINT.current), quantK(k), quantSq(sq));
     let dir = Math.round(m.mod(angle, m.TAU) / m.TAU * DIRS) % DIRS;
     if (dir < 0) dir += DIRS;
     if (!a.done[dir]) {
@@ -435,6 +528,32 @@ RTL.art = (function (C, m, S) {
   const BOARD_T = 5, BOARD_ROWS = 9;
   const NET_T = 6;
 
+  /** is this spot (world metres, inside the ground) on a painted line? */
+  function isLine(wx, wy, lw) {
+    const PW = C.PITCH_W, PH = C.PITCH_H, gcx = PW / 2;
+    if (wx < 2 * lw || wx > PW - 2 * lw || wy < 2 * lw || wy > PH - 2 * lw) return true;
+    if (Math.abs(wy - 52.5) < lw) return true;
+    const rc = Math.sqrt((wx - gcx) * (wx - gcx) + (wy - 52.5) * (wy - 52.5));
+    if (Math.abs(rc - 9.15) < lw || rc < 0.45) return true;
+    for (let e = 0; e < 2; e++) {
+      const gy = e ? PH - wy : wy;              // distance from this goal line
+      if (wx > 13.84 - lw && wx < 54.16 + lw && gy < 16.5 + lw) {
+        if (Math.abs(wx - 13.84) < lw || Math.abs(wx - 54.16) < lw || Math.abs(gy - 16.5) < lw) return true;
+      }
+      if (wx > 24.84 - lw && wx < 43.16 + lw && gy < 5.5 + lw) {
+        if (Math.abs(wx - 24.84) < lw || Math.abs(wx - 43.16) < lw || Math.abs(gy - 5.5) < lw) return true;
+      }
+      const rs = Math.sqrt((wx - gcx) * (wx - gcx) + (gy - 11) * (gy - 11));
+      if (rs < 0.4) return true;
+      if (gy > 16.5 && Math.abs(rs - 9.15) < lw) return true;
+    }
+    for (let cx2 = 0; cx2 < 2; cx2++) for (let cy2 = 0; cy2 < 2; cy2++) {
+      const dx = wx - cx2 * PW, dy = wy - cy2 * PH;
+      if (Math.abs(Math.sqrt(dx * dx + dy * dy) - 1.2) < lw * 0.8) return true;
+    }
+    return false;
+  }
+
   function bakePitch() {
     const W = (C.PITCH_W + PITCH_A * 2) * PITCH_T, H = (C.PITCH_H + PITCH_A * 2) * PITCH_T;
     const turf = ["#14532a", "#1b6a31", "#22803a", "#2a9442", "#37aa4d", "#52c462", "#7bd97f"].map(function (c) { return packHex(c); });
@@ -477,29 +596,7 @@ RTL.art = (function (C, m, S) {
               const cc = ((wx - gcx) * (wx - gcx) + (wy - 52.5) * (wy - 52.5)) / 22;
               const wear = Math.max(1 - g1, 1 - g2, (1 - cc) * 0.7);
               if (wear > 0 && n2 < wear * 0.8) col = n > 0.5 ? wornA : wornB;
-              /* chalk */
-              let line = false;
-              const lw = 0.18;
-              if (wx < 2 * lw || wx > PW - 2 * lw || wy < 2 * lw || wy > PH - 2 * lw) line = true;
-              if (Math.abs(wy - 52.5) < lw) line = true;
-              const rc = Math.sqrt((wx - gcx) * (wx - gcx) + (wy - 52.5) * (wy - 52.5));
-              if (Math.abs(rc - 9.15) < lw || rc < 0.45) line = true;
-              for (let e = 0; e < 2; e++) {
-                const gy = e ? PH - wy : wy;              // distance from this goal line
-                if (wx > 13.84 - lw && wx < 54.16 + lw && gy < 16.5 + lw) {
-                  if (Math.abs(wx - 13.84) < lw || Math.abs(wx - 54.16) < lw || Math.abs(gy - 16.5) < lw) line = true;
-                }
-                if (wx > 24.84 - lw && wx < 43.16 + lw && gy < 5.5 + lw) {
-                  if (Math.abs(wx - 24.84) < lw || Math.abs(wx - 43.16) < lw || Math.abs(gy - 5.5) < lw) line = true;
-                }
-                const rs = Math.sqrt((wx - gcx) * (wx - gcx) + (gy - 11) * (gy - 11));
-                if (rs < 0.4) line = true;
-                if (gy > 16.5 && Math.abs(rs - 9.15) < lw) line = true;
-              }
-              for (let cx2 = 0; cx2 < 2; cx2++) for (let cy2 = 0; cy2 < 2; cy2++) {
-                const dx = wx - cx2 * PW, dy = wy - cy2 * PH;
-                if (Math.abs(Math.sqrt(dx * dx + dy * dy) - 1.2) < lw * 0.8) line = true;
-              }
+              const line = isLine(wx, wy, 0.18);
               if (line && n > 0.06) col = n > 0.82 ? chalk2 : chalk;
             }
           }
@@ -612,21 +709,18 @@ RTL.art = (function (C, m, S) {
     T.surW = W; T.surH = H;
   }
 
-  /* packed stand: u along the stand, v from the back row (0) to the front */
-  function bakeCrowd() {
+  /* packed stand: u along the stand, v from the back row (0) to the front.
+     st: {seat, stair, walk, empty (share of empty seats), shirts, banners,
+     deco(buf, W, H, frame)} - three frames: sitting, stirring, on their feet */
+  function crowdFrames(st) {
     const W = C.PITCH_H * CROWD_T, H = STAND_DEPTH * CROWD_T;
-    const shirts = ["#ffd23f", "#e5383b", "#f4f1e4", "#3ddc6b", "#2f8fff", "#ff8a1f", "#f4f1e4", "#ffd23f"].map(rgb);
+    const shirts = st.shirts.map(rgb);
     const skin = ["#8d5a3b", "#6b4226", "#a8714a", "#56331c"].map(rgb);
-    const seat = rgb("#1c2433"), stair = rgb("#39465c"), walk = rgb("#2c3749");
-    const banners = [
-      { u: 30, v: 12, text: "AMANDLA FC", bg: "#16498f", fg: "#f4f1e4" },
-      { u: 118, v: 30, text: "SHOOO!", bg: "#ffd23f", fg: "#0b0f18" },
-      { u: 176, v: 9, text: "KASI DERBY", bg: "#f4f1e4", fg: "#e5383b" },
-      { u: 250, v: 28, text: "IBHOKISI FC", bg: "#a8480f", fg: "#f4f1e4" },
-    ];
-    T.crowd = [];
+    const seat = rgb(st.seat), stair = rgb(st.stair), walk = rgb(st.walk);
+    const banners = st.banners, empty = st.empty;
+    const frames = [];
     for (let f = 0; f < 3; f++) {
-      T.crowd.push(paint(W, H, function (buf) {
+      frames.push(paint(W, H, function (buf) {
         for (let v = 0; v < H; v++) {
           const lightV = 0.5 + 0.5 * (v / H);              // front rows catch more light
           for (let u = 0; u < W; u++) {
@@ -637,7 +731,7 @@ RTL.art = (function (C, m, S) {
             else {
               const col = Math.floor(u / 2), row = Math.floor(v / 3);
               const id = col * 131 + row * 17;
-              const here = h2(col, row) > 0.07;
+              const here = h2(col, row) > empty;
               let up = 0;
               if (f === 1 && h2(col, row + 99) > 0.5) up = 1;
               if (f === 2) up = 1;
@@ -657,6 +751,7 @@ RTL.art = (function (C, m, S) {
             buf[v * W + u] = pack(c[0] * lightV, c[1] * lightV, c[2] * lightV);
           }
         }
+        if (st.deco) st.deco(buf, W, H, f);
         for (let i = 0; i < banners.length; i++) {
           const b = banners[i], tw = textW(b.text);
           const by = b.v - (f === 2 ? 1 : 0);
@@ -665,7 +760,20 @@ RTL.art = (function (C, m, S) {
         }
       }));
     }
-    T.crowdW = W; T.crowdH = H;
+    return frames;
+  }
+  function bakeCrowd() {
+    T.crowd = crowdFrames({
+      seat: "#1c2433", stair: "#39465c", walk: "#2c3749", empty: 0.07,
+      shirts: ["#ffd23f", "#e5383b", "#f4f1e4", "#3ddc6b", "#2f8fff", "#ff8a1f", "#f4f1e4", "#ffd23f"],
+      banners: [
+        { u: 30, v: 12, text: "AMANDLA FC", bg: "#16498f", fg: "#f4f1e4" },
+        { u: 118, v: 30, text: "SHOOO!", bg: "#ffd23f", fg: "#0b0f18" },
+        { u: 176, v: 9, text: "KASI DERBY", bg: "#f4f1e4", fg: "#e5383b" },
+        { u: 250, v: 28, text: "IBHOKISI FC", bg: "#a8480f", fg: "#f4f1e4" },
+      ],
+    });
+    T.crowdW = C.PITCH_H * CROWD_T; T.crowdH = STAND_DEPTH * CROWD_T;
   }
 
   /* perimeter boards: the six house brands end to end, plus a GOAL! strip */
@@ -755,6 +863,23 @@ RTL.art = (function (C, m, S) {
     };
   }
 
+  /* ---------- grounds: KASI NIGHT is this file's own; 03c_arenas.js adds the rest ---------- */
+  const PARTS = ["pitch", "surround", "crowd"];
+  const ARENAS = { kasi: { id: "kasi", sky: TV.night, wall: "#1a2333", lip: "#55647c", masts: "lamps", sun: null, arrow: "255,210,63", bake: null } };
+  const made = {};
+  const look = { theme: ARENAS.kasi };
+  function addArena(id, def) { def.id = id; ARENAS[id] = def; }
+  /** dress the ground: its textures (baked once, then kept) and its theme */
+  function setArena(id) {
+    bake();
+    const def = ARENAS[id] || ARENAS.kasi;
+    if (look.theme === def) return;
+    if (!made.kasi) { made.kasi = {}; PARTS.forEach(function (p) { made.kasi[p] = T[p]; }); }
+    if (!made[def.id]) made[def.id] = def.bake();
+    PARTS.forEach(function (p) { T[p] = made[def.id][p]; });
+    look.theme = def;
+  }
+
   function bake() {
     if (baked) return;
     baked = true;
@@ -776,7 +901,9 @@ RTL.art = (function (C, m, S) {
 
   return {
     bake, load, has, get, T,
-    taxi, warm, stats, frameStart, drawBall, ballOrient, rollBall, quantK,
+    look, addArena, setArena, crowdFrames,
+    kit: { paint: paint, h2: h2, rgb: rgb, pack: pack, packHex: packHex, bRect: bRect, isLine: isLine },
+    taxi, setPaint, paint: PAINT, warm, stats, frameStart, drawBall, ballOrient, rollBall, quantK,
     PITCH_T, PITCH_A, SUR_T, SUR_M, CROWD_T, STAND_DEPTH, BOARD_T, BOARD_ROWS, NET_T, DIRS,
     _atlases: atlases,
   };

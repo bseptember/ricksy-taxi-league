@@ -4,7 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const ROOT = path.join(__dirname, "..");
-const FILES = ["01_constants.js", "02_math.js", "03_sprites.js", "03b_art.js", "04_audio.js", "05_world.js", "06_sim.js", "07_ai.js", "08_events.js", "09_render.js", "10_input.js", "11_camera.js", "12_ui.js"];
+const FILES = ["01_constants.js", "02_math.js", "03_sprites.js", "03b_art.js", "03c_arenas.js", "04_audio.js", "05_world.js", "06_sim.js", "07_ai.js", "08_events.js", "09_render.js", "10_input.js", "11_camera.js", "12_ui.js"];
 function rec() {
   const rects = [];
   const t = { fillStyle: "", globalAlpha: 1, rects };
