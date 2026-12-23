@@ -42,8 +42,8 @@ function roll(ease) {
 }
 
 const mine = corner(true), bots = corner(false);
-ok(mine.t < 1.5 && mine.wide < 18, "a person's right-angle turn is done in " + mine.t.toFixed(2) + " s, " + mine.wide.toFixed(1) + " m wide (under 1.5 s, 18 m)");
-ok(mine.wide > 6, "it still drifts (" + mine.wide.toFixed(1) + " m), so it stays a bit tricky");
+ok(mine.t < 1.8 && mine.wide < 25, "a person's right-angle turn is done in " + mine.t.toFixed(2) + " s, " + mine.wide.toFixed(1) + " m wide (under 1.8 s, 25 m)");
+ok(mine.wide > 15, "it still drifts (" + mine.wide.toFixed(1) + " m), so it stays a bit tricky");
 ok(bots.wide > 28 && bots.t > 2, "without the easy tyres the numbers are the old ones (" + bots.t.toFixed(2) + " s, " + bots.wide.toFixed(1) + " m)");
 ok(roll(true) < 45, "letting go stops within 45 m (" + roll(true).toFixed(1) + " m)");
 ok(roll(false) > 150, "the old roll is kept for anyone else (" + roll(false).toFixed(1) + " m)");

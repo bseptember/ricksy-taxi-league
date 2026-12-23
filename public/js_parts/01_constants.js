@@ -65,7 +65,8 @@ const RTL = {
      Measured before (tools/handling.js): a right-angle turn took 2.3 s and
      slid 31 m wide; letting go rolled 180 m. It still drifts, on purpose. */
   C.EASE = {
-    GRIP: 1.2,          // assisted: the slide across the stick dies at this rate per second (was 0)
+    GRIP: 0.5,          // assisted: the slide across the stick dies at this rate per second (was 0).
+                        // This one number decides how hard the bot feels: at 1.2 a rough driver won 9 in 10
     BRAKE: 36,          // assisted: m/s2 while still travelling against the stick (was CAR_ACCEL 26)
     COAST: 9,           // m/s2 with the stick let go (was 1.6)
     YAW: 8.5,           // nose swing, rad/s (was 7)
