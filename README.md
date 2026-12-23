@@ -28,13 +28,17 @@ TV remote: arrows drive and move through menus, OK (Enter) shoots on the press a
 boosts while held, Back pauses. Back (browser, phone or remote) always closes the
 view on top and never leaves the site.
 
+Grounds (picked before a match): KASI NIGHT, KAROO DUST, BEACH BASH and RANK ROOF.
+The ball runs a little differently on each, the same for both sides.
+MY TAXI holds nine paint jobs: three free, six earned by matches won or goals scored.
+
 Match: 5:00, AMANDLA FC (you, blue) vs IBHOKISI FC (AI, orange) in four
 difficulties — RELAXED, CASUAL, SHARP, NEURAL. Golden goal in overtime.
 Free Play mode for an open pitch.
 
 ## Tech
 
-- Zero build step, zero npm, zero asset files loaded. 14 plain script modules in
+- Zero build step, zero npm, zero asset files loaded. 15 plain script modules in
   `js_parts/`, loaded in order by `public/index.html`, one shared `RTL` namespace.
   The code stays inside what Chrome 63 understands (the owner's TV).
 - Fixed-timestep simulation (120 Hz) + rAF rendering with camera damping.

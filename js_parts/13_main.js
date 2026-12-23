@@ -10,13 +10,13 @@
 "use strict";
 
 RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, art) {
-  /* ---------------- persistent (key and format unchanged) ---------------- */
+  /* ---------------- persistent (same key; skin and arena were added, old saves load as they are) ---------------- */
   function save() {
     try {
       localStorage.setItem(C.SAVE_KEY, JSON.stringify({
         muted: audio.muted, guides: S.guides, defaultCam: S.defaultCam,
         difficulty: S.difficulty, assisted: S.assisted,
-        stats: S.stats, forceTouch: S.forceTouch,
+        stats: S.stats, forceTouch: S.forceTouch, skin: S.skin, arena: S.arena,
       }));
     } catch (e) { /* private mode etc. */ }
   }
@@ -31,6 +31,9 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       S.assisted = d.assisted !== false;
       S.stats = d.stats || S.stats;
       S.forceTouch = !!d.forceTouch;
+      S.arena = arenaOf(d.arena).id;
+      /* a paint job the record has not earned (or one that no longer exists) falls back */
+      S.skin = events.paintOpen(d.skin, S.stats) ? d.skin : "blue";
       if (d.muted) audio.setMuted(true);
     } catch (e) { /* corrupt save = ignore */ }
   }
@@ -59,7 +62,23 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     kickoffNo: 0,
     rm: false,              // prefers-reduced-motion
     muted: false,
+    arena: "kasi",          // the ground (C.ARENAS)
+    skin: "blue",           // your paint job (C.SKINS)
+    preview: "blue",        // the one being looked at in MY TAXI
+    fade: 0,                // seconds left of the fade into a new scene
   };
+
+  function arenaOf(id) {
+    for (let i = 0; i < C.ARENAS.length; i++) if (C.ARENAS[i].id === id) return C.ARENAS[i];
+    return C.ARENAS[0];
+  }
+  /* the chosen ground and paint, on screen and under the ball */
+  function dress() {
+    art.setArena(S.arena);
+    art.setPaint(S.skin);
+    match.feel = arenaOf(S.arena).feel;
+    if (!arenaOf(S.arena).night) S.lightFlicker = 1;
+  }
 
   const match = {
     mode: "match", score: { blue: 0, orange: 0 }, t: C.MATCH_SECONDS,
@@ -99,6 +118,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     flash: 0, bulge0: 0, bulge1: 0, bulgeT0: 9, bulgeT1: 9, hype: 0, boardsGoal: false,
     ballM: art.ballOrient(), ballSy: 1, attack: 0, you: 0,
     kickX: 0, kickY: 0,
+    reach: { t: 0, x: 0, y: 0, r: 0 },   // "this is how close you have to be", after a SHOT or CARRY at air
     car: { P1: { sy: 1, spin: 0, wasGround: true, wasBoost: false, wasCarry: false, wasDemo: false, lastH: 0 },
       AI: { sy: 1, spin: 0, wasGround: true, wasBoost: false, wasCarry: false, wasDemo: false, lastH: 0 } },
     prevBallVz: 0, lightsOutPlayed: false,
@@ -358,6 +378,9 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   }
   function startMatch(mode) {
     match.mode = mode;
+    dress();
+    S.saidLast = false; S.lastTick = 0; S.boostDry = 0; J.reach.t = 0;
+    if (mode !== "attract") S.fade = 0.35;
     match.score.blue = 0; match.score.orange = 0;
     match.t = C.MATCH_SECONDS;
     match.firstDriveT = null;   // hint timer: null until kickoff countdown ends
@@ -404,7 +427,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     if (!first && live) audio.play("whistle");
     /* load-shedding brown-out on some kickoffs (deterministic per seed):
        one slow sag and one recovery, never a strobe */
-    const shed = Math.floor(m.hash(match.seed + S.kickoffNo * 7) * 3) === 0;
+    const shed = arenaOf(S.arena).night && Math.floor(m.hash(match.seed + S.kickoffNo * 7) * 3) === 0;
     S.lightFlicker = shed && !S.rm ? 0.5 : 1;
     J.lightsOutPlayed = false;
     if (shed && live) audio.play("lights_out");
@@ -422,7 +445,9 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
        the final score, recorded once, and surfaced on the full-time screen. */
     const b = match.score.blue, o = match.score.orange;
     S.won = b > o ? "win" : o > b ? "loss" : "draw";
+    S.unlocked = [];
     if (match.mode === "match") {
+      const shut = C.SKINS.filter((k) => !events.paintOpen(k.id, S.stats));
       S.stats.played++;
       if (S.won === "win") S.stats.wins++;
       if (S.won === "loss") S.stats.losses = (S.stats.losses || 0) + 1;
@@ -435,10 +460,12 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
         score: b + "-" + o, won: S.won, at: Date.now(),
         diff: S.difficulty, stats: Object.assign({}, match.stats),
       };
+      S.unlocked = shut.filter((k) => events.paintOpen(k.id, S.stats)).map((k) => k.name);
     }
     /* on the session, not the ui module: drawMenu reads it from S */
     S.fullTime = events.fullTime(match, S);
     S.fullTime.mode = match.mode;
+    S.fullTime.unlocked = S.unlocked;
     save();
     audio.engineStop();
     audio.music("menu");
@@ -456,6 +483,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   function gotoMenu() {
     S.screen = "menu"; S.paused = false; S.screenT = 0;
     S.focus = "playMatch"; S.press = null; S.banner = null; S.countdown = null;
+    S.fade = 0;
     audio.engineStop();
     audio.music("menu");
     startAttract();
@@ -595,11 +623,40 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     dst.brake = !!think.brake;
   }
 
+  /* ---------------- "why did nothing happen?" ---------------- */
+  function lastSeconds() {
+    if (match.state !== "play" || match.overtime) return;
+    if (!S.saidLast && match.t <= 60 && match.t > 55) {
+      S.saidLast = true;
+      S.banner = { text: "LAST MINUTE!", sub: "", t: 1.4, total: 1.4, big: false, color: C.TV.yellow };
+      audio.play("whistle");
+    }
+    const n = Math.ceil(match.t);
+    if (n <= 5 && n > 0 && n !== S.lastTick) { S.lastTick = n; audio.play("score_tick", 6 - n); }
+  }
+  /* SHOT or CARRY with the ball out of reach shows the reach; BOOST on an empty tank clicks */
+  let was = { shoot: false, carry: false, boost: false };
+  function missed(p1, car) {
+    const shoot = !!p1.shoot, carry = !!p1.carry, boost = !!p1.boost;
+    if (!car.demo.active) {
+      const fx0 = Math.cos(car.heading), fy0 = Math.sin(car.heading);
+      const dx = ball.x - car.x, dy = ball.y - car.y, d = Math.hypot(dx, dy);
+      const front = d > 0 ? (dx * fx0 + dy * fy0) / d : 0;
+      const nose = m.dist(car.x + fx0 * 2.2, car.y + fy0 * 2.2, ball.x, ball.y);
+      const noShot = shoot && !was.shoot && !car.carrying && !(d < C.TAP_SHOT_RANGE && front > 0.5);
+      const noCarry = carry && !was.carry && !car.carrying && !(nose < C.EASE.CARRY_RANGE && ball.z < 1.4);
+      if (noShot || noCarry) { J.reach.t = 0.45; J.reach.r = noCarry ? C.EASE.CARRY_RANGE : 2.2; }
+      if (boost && !was.boost && car.boost <= 0) { S.boostDry = 0.5; audio.play("ui_toggle", 0); }
+    }
+    was.shoot = shoot; was.carry = carry; was.boost = boost;
+  }
+
   /* ---------------- SIM step (fixed dt) ---------------- */
   function simTick(dt) {
     const attract = match.mode === "attract";
     /* build P1 input */
     const p1 = inputs.P1;
+    p1.ease = !attract;          // a person drives on the easier numbers (C.EASE); the bot never does
     if (!attract) {
       input.sample(p1);
       /* ASSISTED: convert screen stick/keys into a WORLD move vector using the
@@ -672,6 +729,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       match.firstDriveT += dt;
     }
     if (S.banner) S.banner.t -= dt;
+    if (!attract) lastSeconds();
+    if (!attract && match.state === "play") missed(p1, cars[0]);
 
     sim.step(match, cars, ball, { P1: p1, AI: inputs.AI }, dt, rng);
     if (match.state === "play" && !attract) stepFly(cars[0], p1, dt);
@@ -696,6 +755,11 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     J.hype = m.damp(J.hype, want, want > J.hype ? 6 : 1.2, dt);
     S.scoreT.blue += dt; S.scoreT.orange += dt;
     if (S.boostPop != null) { S.boostPop += dt; if (S.boostPop > 0.4) S.boostPop = null; }
+    if (S.boostDry > 0) S.boostDry = Math.max(0, S.boostDry - dt);
+    if (J.reach.t > 0) {
+      J.reach.t = Math.max(0, J.reach.t - dt);
+      J.reach.x = cars[0].x + Math.cos(cars[0].heading) * 2.2; J.reach.y = cars[0].y + Math.sin(cars[0].heading) * 2.2;
+    }
     if (S.countT != null) S.countT += dt;
     /* roll the ball */
     if (bs > 0.3) art.rollBall(J.ballM, -ball.vy / bs, ball.vx / bs, bs * dt / C.BALL_DRAW_RADIUS * 0.6);
@@ -779,7 +843,18 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   function act(a) {
     audio.init();
     if (!a) return;
-    if (a === "playMatch") { audio.play("ui_ok"); S.screen = "matchSetup"; S.screenT = 0; S.focus = "kickoff"; }
+    if (a === "playMatch") { audio.play("ui_ok"); S.screen = "arena"; S.screenT = 0; S.focus = "arenaNext"; }
+    else if (a === "arenaNext") { audio.play("ui_ok"); S.screen = "matchSetup"; S.screenT = 0; S.focus = "kickoff"; }
+    else if (a === "arenaBack") { audio.play("ui_back"); S.screen = "arena"; S.screenT = 0; S.focus = "arenaNext"; }
+    else if (a.indexOf("arena:") === 0) { S.arena = arenaOf(a.slice(6)).id; dress(); audio.play("ui_toggle", 1); save(); }
+    else if (a === "garage") { audio.play("ui_ok"); S.screen = "garage"; S.screenT = 0; S.preview = S.skin; S.focus = "skin:" + S.skin; }
+    else if (a.indexOf("skin:") === 0) {
+      /* a locked one can be looked at, not worn */
+      S.preview = a.slice(5);
+      const open = events.paintOpen(S.preview, S.stats);
+      if (open) { S.skin = S.preview; dress(); save(); }
+      audio.play("ui_toggle", open ? 1 : 0);
+    }
     else if (a === "freePlay") { audio.play("ui_ok"); startMatch("free"); }
     else if (a === "settings") { audio.play("ui_ok"); S.screen = "settings"; S.screenT = 0; S.focus = "toggleSound"; }
     else if (a === "controls") { audio.play("ui_ok"); S.screen = "controls"; S.screenT = 0; S.focus = "menu"; }
@@ -818,7 +893,9 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
      one per press, never inside popstate. A run keeps up to three entries in
      hand so Back, Back during a match still lands inside the game. */
   const nav = { depth: 0, ignore: 0 };
-  function navWant() { return S.screen === "menu" || S.screen === "boot" ? 0 : S.screen === "playing" ? 3 : 1; }
+  function navWant() {
+    return S.screen === "menu" || S.screen === "boot" ? 0 : S.screen === "playing" ? 3 : S.screen === "matchSetup" ? 2 : 1;
+  }
   function navArm() {
     try {
       if (nav.ignore > 0) return;
@@ -839,7 +916,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     try { setTimeout(function () { nav.ignore = 0; }, 600); } catch (e) { nav.ignore = 0; }
   }
   function backAction() {
-    if (S.screen === "matchSetup" || S.screen === "settings" || S.screen === "controls" || S.screen === "fulltime") {
+    if (S.screen === "matchSetup") { act("arenaBack"); return true; }
+    if (S.screen === "arena" || S.screen === "garage" || S.screen === "settings" || S.screen === "controls" || S.screen === "fulltime") {
       audio.play("ui_back"); gotoMenu(); return true;
     }
     if (S.screen === "playing") { setPaused(!S.paused); return true; }
@@ -1075,6 +1153,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     S.muted = audio.muted;
 
     ensureTouch();
+    if (S.fade > 0) S.fade = Math.max(0, S.fade - dt);
     if (homeEl) homeEl.style.display = S.screen === "menu" ? "block" : "none";
     if (fsEl) fsEl.style.display = S.touchMode && fsOk() && !(S.screen === "playing" && S.paused) ? "block" : "none";
     S.fsShown = !!(fsEl && S.touchMode && fsOk());
@@ -1182,6 +1261,11 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       ui.drawMenu(ctx, hudView, S, hit);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    /* into a match from black, so the cut is not a jolt */
+    if (S.fade > 0 && !S.rm) {
+      ctx.fillStyle = "rgba(7,10,16," + Math.min(1, S.fade / 0.35).toFixed(3) + ")";
+      ctx.fillRect(0, 0, L.vw, L.vh);
+    }
     if (L.domDirty) { L.domDirty = false; placeDom(); }
   }
   /* menu scene: camera offset keeps its viewport-relative origin, but the

@@ -1,0 +1,129 @@
+/* Menus and the in-match overlay, checked by watching what gets drawn where:
+   two rough spots found on phones, then the ground and paint job choosers.
+   node test/test-screens.js [dir-with-js_parts] */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const DIR = path.resolve(process.argv[2] || path.join(__dirname, "..", "js_parts"));
+const FILES = fs.readdirSync(DIR).filter((f) => /\.js$/.test(f) && f < "13").sort();
+
+function rec() {
+  const t = { fillStyle: "", globalAlpha: 1 };
+  return new Proxy(t, {
+    get(o, p) {
+      if (p in o) return o[p];
+      if (p === "measureText") return () => ({ width: 10 });
+      return () => undefined;
+    },
+    set(o, p, v) { o[p] = v; return true; },
+  });
+}
+global.window = { history: { state: null, pushState() {}, go() {} }, addEventListener() {}, devicePixelRatio: 2, innerWidth: 774, innerHeight: 304, matchMedia: () => ({ matches: false }) };
+global.document = { createElement: (tag) => (tag === "canvas" ? { width: 0, height: 0, getContext: () => rec() } : { style: {}, dataset: {}, addEventListener() {}, appendChild() {}, querySelector: () => null }), getElementById: () => null, addEventListener() {}, querySelector: () => null, readyState: "loading", body: { appendChild() {} }, hidden: false };
+global.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+global.requestAnimationFrame = () => 0;
+(0, eval)(FILES.map((f) => fs.readFileSync(path.join(DIR, f), "utf8")).join("\n;\n") + "\n;globalThis.RTL = RTL;");
+const RTL = globalThis.RTL;
+RTL.spr._makeCanvas = (w, h) => ({ width: w, height: h, getContext: () => rec() });
+RTL.spr.bake();
+
+let passed = 0, failed = 0;
+const ok = (c, n) => { if (c) { passed++; console.log("  PASS " + n); } else { failed++; console.log("  FAIL " + n); } };
+
+/* watch the lettering */
+let texts = [], icons = [];
+const realText = RTL.spr.text, realIcon = RTL.spr.icon;
+RTL.spr.text = function (ctx, str, x, y, o) {
+  const scale = (o && o.scale) || 1, font = o && o.font;
+  const w = RTL.spr.measure(String(str), font) * scale;
+  const align = o && o.align;
+  texts.push({ str: String(str), x: align === "center" ? x - w / 2 : align === "right" ? x - w : x, y, w, h: (font === "d" ? 14 : 7) * scale });
+  return realText.apply(this, arguments);
+};
+RTL.spr.icon = function (ctx, name, x, y, o) { icons.push({ name, x, y }); return realIcon.apply(this, arguments); };
+
+const R = (x, y, w, h) => ({ x, y, w, h });
+/* a sideways phone, 774 x 304 CSS px: side decks, 2 CSS px per UI px */
+function side() {
+  return { UW: 387, UH: 152, u: 2, artCss: 1, deck: "sides", touch: true, safe: { t: 3, r: 3, b: 3, l: 3 },
+    playU: R(74, 0, 222, 152), btn: {}, stick: null, fs: R(358, 3, 24, 24), home: null, gauge: null, scoreBox: R(4, 3, 66, 46), left: null, right: null };
+}
+/* an upright phone, 390 x 844 */
+function up() {
+  return { UW: 195, UH: 422, u: 2, artCss: 1, deck: "bottom", touch: true, safe: { t: 3, r: 3, b: 3, l: 3 },
+    playU: R(0, 26, 195, 264), btn: {}, stick: null, fs: R(169, 1, 24, 24), home: null, gauge: R(4, 295, 187, 13), scoreBox: R(2, 1, 165, 24), bottom: null, top: null };
+}
+function session(extra) {
+  return Object.assign({ screen: "menu", screenT: 9, ftT: 9, rm: false, difficulty: 1, assisted: true, muted: false, guides: true, defaultCam: "CAR",
+    fsShown: true, scoreT: { blue: 9, orange: 9 }, stats: { played: 0, wins: 0, goals: 0, conceded: 0 }, skin: "blue", preview: "blue", arena: "kasi" }, extra);
+}
+function menu(layout, ui) {
+  texts = []; icons = [];
+  const hits = [];
+  const hit = { add(x, y, w, h, action, o) { hits.push({ x, y, w, h, action, id: (o && o.id) || action, noFocus: !!(o && o.noFocus) }); } };
+  const v = { w: layout.UW, h: layout.UH, L: layout, match: { state: "play", score: { blue: 0, orange: 0 }, t: 285 }, time: 1, cam: {}, playerCar: null, cars: [], ball: null };
+  RTL.ui.drawMenu(rec(), v, ui, hit);
+  return { hits, texts, icons };
+}
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+console.log("-- the arrow on a chosen settings row must not sit on its label");
+{
+  const d = menu(side(), session({ screen: "settings", focus: "toggleSound" }));
+  const chev = d.icons.find((i) => i.name === "right"), label = d.texts.find((t) => t.str === "SOUND");
+  ok(chev && label && chev.x + RTL.spr.iconW("right") + 1 <= label.x, "SOUND starts clear of the arrow (arrow " + (chev && chev.x) + ", word " + (label && label.x) + ")");
+}
+
+console.log("-- the countdown must not cover the YOU tag over your taxi");
+{
+  texts = []; icons = [];
+  const L = side();
+  const car = { x: 34, y: 20, z: 0, vx: 0, vy: 0, heading: 1.57, boost: 45, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  /* camera: the taxi a little under the middle of the picture, as in a kickoff */
+  RTL.render.drawScene(rec(), { w: 444, h: 304, x0: 148, y0: 0, f: 1, q: 2, cam: { ox: 0, oy: 0, zoom: 6, rot: 0, sq: 0.8 }, cars: [], ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
+    match: { state: "countdown", score: { blue: 0, orange: 0 }, t: 300 }, fx: [], lightFlicker: 1, time: 1, pads: [], juice: null, rm: false });
+  const P = RTL.render.toScreen(34, 20, 3.4);
+  const wantX = (L.playU.x + L.playU.w / 2) * 2, wantY = L.playU.h * 0.52 * 2;
+  RTL.render.drawScene(rec(), { w: 444, h: 304, x0: 148, y0: 0, f: 1, q: 2, cam: { ox: wantX - P.x, oy: wantY - P.y, zoom: 6, rot: 0, sq: 0.8 }, cars: [], ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
+    match: { state: "countdown", score: { blue: 0, orange: 0 }, t: 300 }, fx: [], lightFlicker: 1, time: 1, pads: [], juice: null, rm: false });
+  const v = { w: L.UW, h: L.UH, L, match: { state: "countdown", stateT: 2.5, score: { blue: 0, orange: 0 }, t: 300 }, time: 1, cam: {}, playerCar: car, cars: [car], ball: { x: 34, y: 22, z: 0.35 } };
+  RTL.ui.hud(rec(), v, session({ screen: "playing", kickoffNo: 1, countdown: "3", countT: 0.3 }), { add() {} });
+  const you = texts.filter((t) => t.str === "YOU" && t.y > 30).pop(), three = texts.filter((t) => t.str === "3").pop();
+  ok(you && three, "both are on screen");
+  ok(you && three && !overlap(three, { x: you.x - 4, y: you.y - 2, w: you.w + 8, h: you.h + 4 }),
+    "the number ends above the tag (number " + (three && three.y + "-" + (three.y + three.h)) + ", tag from " + (you && you.y - 2) + ")");
+}
+
+console.log("-- the empty-tank warning fits its gauge, sideways and upright");
+for (const L of [Object.assign(side(), { gauge: R(309, 30, 75, 15) }), up()]) {
+  texts = []; icons = [];
+  const car = { x: 34, y: 20, z: 0, vx: 0, vy: 0, heading: 1.57, boost: 0, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  const v = { w: L.UW, h: L.UH, L, match: { state: "play", stateT: 0, score: { blue: 0, orange: 0 }, t: 200 }, time: 1, cam: {}, playerCar: car, cars: [car], ball: { x: 34, y: 22, z: 0.35 } };
+  RTL.ui.hud(rec(), v, session({ screen: "playing", kickoffNo: 2, boostDry: 0.4 }), { add() {} });
+  const t = texts.find((s) => s.str.indexOf("EMPTY") === 0);
+  ok(t && t.x >= L.gauge.x + 10 && t.x + t.w <= L.gauge.x + L.gauge.w, '"' + (t && t.str) + '" sits inside the gauge (' + (t && t.x) + ".." + (t && t.x + t.w) + " of " + L.gauge.x + ".." + (L.gauge.x + L.gauge.w) + ")");
+}
+
+console.log("-- the new cards on a phone, upright and sideways: 44 px, on the screen, not on top of each other");
+/* the narrowest common phones: 360 x 640 upright and 667 x 320 sideways */
+const small = () => Object.assign(up(), { UW: 180, UH: 320, fs: R(154, 1, 24, 24) });
+const low = () => Object.assign(side(), { UW: 333, UH: 160, fs: R(304, 3, 24, 24) });
+for (const [shape, make] of [["390x844", up], ["774x304", side], ["360x640", small], ["667x320", low]]) {
+  for (const [screen, want] of [["menu", RTL.C.ARENAS.length * 0 + 6], ["arena", RTL.C.ARENAS.length + 2], ["garage", RTL.C.SKINS.length + 1], ["matchSetup", 8]]) {
+    const L = make();
+    if (screen === "menu") L.playU = R(0, 0, L.UW, L.UH);
+    const d = menu(L, session({ screen: screen, focus: "x" }));
+    const a = d.hits.filter((h) => h.id !== "mute");
+    const tiny = a.filter((h) => h.h * L.artCss * L.u < 44 || h.w * L.artCss * L.u < 44);
+    const off = a.filter((h) => h.x < 0 || h.y < 0 || h.x + h.w > L.UW || h.y + h.h > L.UH);
+    let clash = [];
+    for (let i = 0; i < a.length; i++) for (let j = i + 1; j < a.length; j++) if (overlap(a[i], a[j])) clash.push(a[i].id + "/" + a[j].id);
+    const mute = d.hits.find((h) => h.id === "mute");
+    if (mute) for (const h of a) if (overlap(h, mute)) clash.push(h.id + "/mute");
+    ok(a.length >= want && !tiny.length && !off.length && !clash.length,
+      shape + " " + screen + ": " + a.length + " controls" + (tiny.length ? ", small: " + tiny.map((h) => h.id) : "") + (off.length ? ", off screen: " + off.map((h) => h.id) : "") + (clash.length ? ", overlapping: " + clash : ""));
+  }
+}
+
+console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
+process.exit(failed ? 1 : 0);

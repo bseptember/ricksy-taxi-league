@@ -117,7 +117,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     if (foc) frame(ctx, x - 1, y - 1 + py, w + 2, h + 2, T.paper);
     const mid = y + py + Math.floor((h - 7) / 2);
     let lx = x + 5;
-    if (foc && !o.icon && w > tw(label) + 22) {
+    if (foc && !o.icon && o.sel == null && w > tw(label) + 22) {
       const bob = ui.rm ? 0 : (Math.floor(ui.screenT * 3) & 1);
       spr.icon(ctx, "right", x + 3 + bob, mid, { color: fg });
     }
@@ -140,7 +140,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       return;
     }
     if (o.value != null) {
-      tx(ctx, label, x + 6, mid, fg);
+      tx(ctx, label, x + (foc ? 12 : 6), mid, fg);      // room for the arrow
       const vw = tw(o.value);
       if (o.lamp != null) {
         const lc = foc ? T.ink : o.lamp ? T.green : T.mute;
@@ -255,7 +255,10 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     }
     if (lit > 0) fill(ctx, bx, by, lit * segW - 1, 1, pop ? T.paper : low ? "#ff8076" : "#fff1a8");
     if (low && !ui.rm) { /* words, not just red */ }
-    if (low) tx(ctx, "LOW", bx + bw / 2, by + Math.floor((bh - 7) / 2), T.paper, "center");
+    if (ui.boostDry > 0) {
+      if (ui.rm || (Math.floor(ui.boostDry * 12) & 1)) fill(ctx, bx, by, bw, bh, T.redDk);
+      tx(ctx, tw("EMPTY - HIT A PAD") <= bw - 2 ? "EMPTY - HIT A PAD" : "EMPTY", bx + bw / 2, by + Math.floor((bh - 7) / 2), T.paper, "center");
+    } else if (low) tx(ctx, "LOW", bx + bw / 2, by + Math.floor((bh - 7) / 2), T.paper, "center");
   }
 
   /* ---------------- touch deck (drawn; the DOM only catches fingers) ---------------- */
@@ -352,6 +355,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   }
   function worldTags(ctx, L, v, ui) {
     const P = L.playU, car = v.playerCar, ball = v.ball, match = v.match;
+    ui.youTop = null;
     if (!car || !ball) return;
     /* YOU: over the player's taxi on the first kickoff */
     const intro = ui.kickoffNo === 1 && (match.state === "countdown" || (match.firstDriveT != null && match.firstDriveT < 3.5));
@@ -361,9 +365,14 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       const p = cp;
       const bob = ui.rm ? 0 : (Math.floor(v.time * 3) & 1);
       const x = Math.round(m.clamp(p.x, P.x + 14, P.x + P.w - 14)), y = Math.round(Math.max(P.y + 22, p.y)) - bob;
+      ui.youTop = y - 14;
       slab(ctx, x - 12, y - 13, 25, 11, T.blue, T.blueLt, T.blueDk);
       tx(ctx, "YOU", x + 0.5, y - 11, T.paper, "center");
       spr.icon(ctx, "tri", x - 2, y - 2, { color: T.blue });
+    } else if (!car.demo.active && carSeen && !car.carrying && match.state !== "goal") {
+      /* after the intro a small pointer stays: paint jobs and the far end of the
+         pitch must never leave you hunting for your own taxi */
+      spr.icon(ctx, "tri", Math.round(cp.x) - 2, Math.round(cp.y) - 4, { color: T.blueLt, shadow: T.ink });
     }
     /* carry: how long the ball will stay on the roof */
     if (car.carrying) {
@@ -441,7 +450,13 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     let sc = go ? 3 : 4;
     if (P.w < 130 || P.h < 110) sc--;
     if (!ui.rm && tt < 0.08) sc++;
-    const x = P.x + P.w / 2 + 1, y = P.y + Math.round(P.h * 0.3) - sc * 7;
+    let y = P.y + Math.round(P.h * 0.3) - sc * 7;
+    /* on a short screen the number would sit on the YOU tag: shrink and lift it */
+    if (ui.youTop != null && y + sc * 14 + 1 > ui.youTop) {
+      while (sc > 2 && ui.youTop - sc * 14 - 2 < P.y + 2) sc--;
+      y = Math.max(P.y + 2, ui.youTop - sc * 14 - 2);
+    }
+    const x = P.x + P.w / 2 + 1;
     tx(ctx, n, x + sc, y + sc, T.ink, "center", { font: "d", scale: sc });
     tx(ctx, n, x, y, go ? T.green : T.paper, "center", { font: "d", scale: sc, shadow: go ? T.greenDk : T.redDk });
   }
@@ -457,7 +472,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     fill(ctx, x, y, wa, 13, T.blue); tx(ctx, a, x + 5, y + 3, T.paper, "left", { shadow: T.blueDk });
     fill(ctx, x + wa, y, 11, 13, T.ink); tx(ctx, "v", x + wa + 3, y + 3, T.paper);
     fill(ctx, x + wa + 11, y, wb, 13, T.orange); tx(ctx, b, x + wa + 16, y + 3, T.ink);
-    const l1 = "YOU ARE BLUE", l2 = "SCORE IN THE ORANGE GOAL";
+    const l1 = ui.skin && ui.skin !== "blue" ? "YOUR TAXI: " + skinOf(ui.skin).name : "YOU ARE BLUE", l2 = "SCORE IN THE ORANGE GOAL";
     const w2 = Math.max(tw(l2) + 12, w);
     const x2 = Math.round(P.x + (P.w - w2) / 2);
     fill(ctx, x2, y + 15, w2, 21, T.ink);
@@ -620,19 +635,21 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       /* shade bands top and bottom: stepped, no gradients */
       const topH = sf.t + 30 + 78;
       shade(ctx, 0, 0, W, topH, 0.62); shade(ctx, 0, topH, W, 4, 0.4); shade(ctx, 0, topH + 4, W, 4, 0.2);
-      const botH = ph + 3 + (bh + 3) * 2 + 13 + sf.b + 10;
+      const botH = ph + 3 + (bh + 3) * 3 + 13 + sf.b + 10;
       shade(ctx, 0, H - botH, W, botH, 0.66); shade(ctx, 0, H - botH - 4, W, 4, 0.4); shade(ctx, 0, H - botH - 8, W, 4, 0.2);
       const wmW = tw("RICKSY", "d", 2) + 10;
       wordmark(ctx, Math.round((W - wmW) / 2), sf.t + 30);
-      let y = H - sf.b - 13 - (bh + 3) * 2 - ph - 3;
+      let y = H - sf.b - 13 - (bh + 3) * 3 - ph - 3;
       button(ctx, hit, ui, x, y, cw, ph, "PLAY MATCH", "playMatch", { primary: true, big: true });
       y += ph + 3;
       const half = Math.floor((cw - 3) / 2);
       button(ctx, hit, ui, x, y, half, bh, "FREE PLAY", "freePlay");
-      button(ctx, hit, ui, x + half + 3, y, cw - half - 3, bh, "CONTROLS", "controls");
+      button(ctx, hit, ui, x + half + 3, y, cw - half - 3, bh, "MY TAXI", "garage");
       y += bh + 3;
-      button(ctx, hit, ui, x, y, half, bh, "SETTINGS", "settings");
-      homeButton(ctx, L, ui, hit, { x: x + half + 3, y: y, w: cw - half - 3, h: bh });
+      button(ctx, hit, ui, x, y, half, bh, "CONTROLS", "controls");
+      button(ctx, hit, ui, x + half + 3, y, cw - half - 3, bh, "SETTINGS", "settings");
+      y += bh + 3;
+      homeButton(ctx, L, ui, hit, { x: x, y: y, w: cw, h: bh });
       ticker(ctx, L, v, ui, 0, W, H - sf.b - 10);
     } else {
       const cw = Math.max(160, Math.min(208, Math.round(W * 0.46)));
@@ -656,7 +673,10 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       button(ctx, hit, ui, x + (third + 3) * 2, y, cw - (third + 3) * 2, bh, "SETTINGS", "settings");
       if (tick) ticker(ctx, L, v, ui, sf.l, W - sf.l - sf.r, H - sf.b - 11);
       const hw = 66;
-      homeButton(ctx, L, ui, hit, { x: W - sf.r - hw, y: H - sf.b - (tick ? 15 : 0) - bh, w: hw, h: bh });
+      const hy = H - sf.b - (tick ? 15 : 0) - bh;
+      /* sideways there is no room for a fourth button in the column: it sits over IMIDLALO */
+      button(ctx, hit, ui, W - sf.r - hw, hy - bh - 3, hw, bh, "MY TAXI", "garage");
+      homeButton(ctx, L, ui, hit, { x: W - sf.r - hw, y: hy, w: hw, h: bh });
     }
     cornerButtons(ctx, L, ui, hit, true);
   }
@@ -690,7 +710,8 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const L = layoutOf(v), bh = pressH(L);
     const wide = L.UW - L.safe.l - L.safe.r >= 250;
     const rowsD = wide ? 1 : 2;
-    const hWant = 20 + 15 + 4 + 9 + rowsD * (bh + 3) + 2 + 9 + bh + 3 + 4 + bh + 8;
+    const ch = Math.max(bh, 22);      // two lines of lettering need 22, even with a mouse
+    const hWant = 20 + 15 + 4 + 9 + rowsD * (bh + 3) + 2 + 9 + ch + 3 + 4 + bh + 8;
     const s = sheet(ctx, L, wide ? 264 : 178, hWant, "MATCH SETUP");
     let y = s.cy;
     /* tonight's fixture */
@@ -702,7 +723,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     tx(ctx, TEAM.orange.name, s.cx + halfW + 13 + (s.cw - halfW - 13) / 2, y + 3, T.ink, "center");
     y += 13 + 4;
     tx(ctx, "OPPONENT", s.cx + 1, y, T.dim);
-    tx(ctx, "YOU ARE BLUE", s.cx + s.cw - 1, y, T.blueLt, "right");
+    tx(ctx, ui.skin && ui.skin !== "blue" ? "YOU: " + skinOf(ui.skin).name : "YOU ARE BLUE", s.cx + s.cw - 1, y, T.blueLt, "right");
     y += 9;
     const per = wide ? 4 : 2, dw = Math.floor((s.cw - (per - 1) * 3) / per);
     for (let i = 0; i < 4; i++) {
@@ -713,12 +734,109 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     tx(ctx, "CONTROLS STYLE", s.cx + 1, y, T.dim);
     y += 9;
     const cw2 = Math.floor((s.cw - 3) / 2);
-    button(ctx, hit, ui, s.cx, y, cw2, bh, "ASSISTED", "assisted", { sel: !!ui.assisted, sub: "EASY" });
-    button(ctx, hit, ui, s.cx + cw2 + 3, y, s.cw - cw2 - 3, bh, "CLASSIC", "classic", { sel: !ui.assisted, sub: "PRO" });
-    y += bh + 3 + 4;
+    button(ctx, hit, ui, s.cx, y, cw2, ch, "ASSISTED", "assisted", { sel: !!ui.assisted, sub: "EASY" });
+    button(ctx, hit, ui, s.cx + cw2 + 3, y, s.cw - cw2 - 3, ch, "CLASSIC", "classic", { sel: !ui.assisted, sub: "PRO" });
+    y += ch + 3 + 4;
     const bw = Math.floor(s.cw * 0.32);
-    button(ctx, hit, ui, s.cx, y, bw, bh, "BACK", "menu", { icon: "left" });
+    button(ctx, hit, ui, s.cx, y, bw, bh, "BACK", "arenaBack", { icon: "left" });
     button(ctx, hit, ui, s.cx + bw + 3, y, s.cw - bw - 3, bh, "KICK OFF", "kickoff", { primary: true, big: bh >= 18 });
+  }
+
+  /* ---------------- grounds ---------------- */
+  function arenaPick(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L), list = C.ARENAS;
+    const room = L.UW - L.safe.l - L.safe.r - 2;
+    const per = room >= 300 ? 4 : 2, rows = Math.ceil(list.length / per);
+    const wWant = per === 4 ? Math.min(372, room) : Math.min(186, room);
+    const spare = L.UH - L.safe.t - L.safe.b - 20 - bh - 4 - 8;
+    const chMax = Math.floor((spare - (rows - 1) * 3) / rows);
+    const cwGuess = Math.floor((wWant - 10 - (per - 1) * 3) / per);
+    const ch = Math.max(34, Math.min(chMax, Math.round((cwGuess - 4) * 0.62) + 22));
+    const s = sheet(ctx, L, wWant, 20 + rows * (ch + 3) + 1 + bh + 8, "PICK A GROUND");
+    const cw = Math.floor((s.cw - (per - 1) * 3) / per);
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i], id = "arena:" + a.id;
+      const x = s.cx + (i % per) * (cw + 3), y = s.cy + Math.floor(i / per) * (ch + 3);
+      hit.add(x, y, cw, ch, id, { id: id });
+      const on = ui.arena === a.id, foc = ui.focus === id;
+      drop(ctx, x, y, cw, ch);
+      slab(ctx, x, y, cw, ch, on ? T.ink : T.plate2, T.edge, T.ink);
+      const twd = cw - 4, thh = Math.max(12, ch - (ch >= 44 ? 22 : 13));
+      const th = RTL.arenas ? RTL.arenas.thumb(a.id, twd, thh) : null;
+      if (th) ctx.drawImage(th, x + 2, y + 2);
+      const ty = y + 2 + thh + 1;
+      if (on) fill(ctx, x + 2, ty, cw - 4, 9, T.yellow);
+      tx(ctx, a.name, x + cw / 2, ty + 1, on ? T.ink : T.paper, "center");
+      if (ch >= 44) tx(ctx, a.tag, x + cw / 2, ty + 10, on ? T.yellow : T.dim, "center");
+      if (on) frame(ctx, x, y, cw, ch, T.yellow);
+      if (foc) frame(ctx, x - 1, y - 1, cw + 2, ch + 2, T.paper);
+    }
+    const by = s.cy + rows * (ch + 3) + 1, bw = Math.floor(s.cw * 0.32);
+    button(ctx, hit, ui, s.cx, by, bw, bh, "BACK", "menu", { icon: "left" });
+    button(ctx, hit, ui, s.cx + bw + 3, by, s.cw - bw - 3, bh, "NEXT", "arenaNext", { primary: true, big: bh >= 18 });
+  }
+
+  /* ---------------- MY TAXI ---------------- */
+  function skinOf(id) {
+    for (let i = 0; i < C.SKINS.length; i++) if (C.SKINS[i].id === id) return C.SKINS[i];
+    return C.SKINS[0];
+  }
+  /* a taxi of one paint job, standing on (cx, cy), about w UI px long */
+  function taxiAt(ctx, L, id, cx, cy, w, angle) {
+    let k = w * (L.u || 1) / 4.9, z = 1;
+    while (k > 16) { k /= 2; z *= 2; }        // bigger than the sprites are baked: whole-number pixels, doubled
+    const sp = RTL.art.taxi("blue", k, 0.8, angle, id);
+    if (!sp || !sp.cv) return;
+    const s = z / (L.u || 1);
+    ctx.drawImage(sp.cv, sp.sx, sp.sy, sp.w, sp.h, cx - sp.ax * s, cy - sp.ay * s, sp.w * s, sp.h * s);
+  }
+  function padlock(ctx, x, y) {
+    fill(ctx, x + 1, y, 5, 1, T.paper); fill(ctx, x + 1, y + 1, 1, 3, T.paper); fill(ctx, x + 5, y + 1, 1, 3, T.paper);
+    fill(ctx, x, y + 3, 7, 5, T.yellow); fill(ctx, x + 3, y + 5, 1, 2, T.ink);
+  }
+  function garage(ctx, v, ui, hit) {
+    const L = layoutOf(v), bh = pressH(L), list = C.SKINS;
+    const room = L.UW - L.safe.l - L.safe.r - 2;
+    const two = room >= 300;
+    const per = two ? 5 : 3, rows = Math.ceil(list.length / per);
+    const tall = L.UH - L.safe.t - L.safe.b;
+    const ch = two ? Math.max(bh, Math.min(38, Math.floor((tall - 20 - bh - 16) / rows))) : Math.max(bh, 30);
+    const big = two ? 0 : Math.max(36, Math.min(80, tall - 20 - 24 - rows * (ch + 3) - bh - 18));
+    const hWant = two ? 20 + Math.max(rows * (ch + 3) + bh + 3, 96) + 8 : 20 + big + 22 + rows * (ch + 3) + 3 + bh + 8;
+    const s = sheet(ctx, L, two ? Math.min(360, room) : Math.min(186, room), hWant, "MY TAXI");
+    const shown = skinOf(ui.preview || ui.skin), st = events.paintProgress(shown, ui.stats);
+    /* the one being looked at, turning on its stand */
+    const lw = two ? 104 : s.cw, ph = two ? Math.max(44, s.h - 20 - 22 - 8) : big;
+    fill(ctx, s.cx, s.cy, lw, ph, T.ink);
+    fill(ctx, s.cx, s.cy + ph - Math.round(ph * 0.34), lw, Math.round(ph * 0.34), T.plate2);
+    frame(ctx, s.cx, s.cy, lw, ph, T.edge);
+    ctx.globalAlpha = 0.45; disc(ctx, s.cx + lw / 2, s.cy + ph * 0.7, Math.round(Math.min(lw, ph * 2) * 0.2), T.ink); ctx.globalAlpha = 1;
+    ctx.save(); ctx.beginPath(); ctx.rect(s.cx + 1, s.cy + 1, lw - 2, ph - 2); ctx.clip();
+    taxiAt(ctx, L, shown.id, s.cx + lw / 2, s.cy + ph * 0.7, Math.min(lw * 0.62, ph * 1.05), ui.rm ? 0.6 : (v.time || 0) * 1.1);
+    ctx.restore();
+    let y = s.cy + ph + 3;
+    tx(ctx, shown.name, s.cx + lw / 2, y, T.yellow, "center");
+    const note = ui.skin === shown.id ? "ON YOUR TAXI" : st.open ? "TAP TO WEAR IT" : st.text;
+    tx(ctx, note, s.cx + lw / 2, y + 9, st.open ? T.green : T.paper, "center");
+    if (!st.open) tx(ctx, st.have + "/" + st.need, s.cx + lw - 2, s.cy + 3, T.paper, "right");
+    /* the paint shop */
+    const gx = two ? s.cx + lw + 5 : s.cx, gw = two ? s.cw - lw - 5 : s.cw, gy = two ? s.cy : y + 20;
+    const cw = Math.floor((gw - (per - 1) * 3) / per);
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i], id = "skin:" + k.id, open = events.paintProgress(k, ui.stats).open;
+      const x = gx + (i % per) * (cw + 3), cy = gy + Math.floor(i / per) * (ch + 3);
+      hit.add(x, cy, cw, ch, id, { id: id });
+      const worn = ui.skin === k.id, foc = ui.focus === id;
+      drop(ctx, x, cy, cw, ch);
+      slab(ctx, x, cy, cw, ch, shown.id === k.id ? T.edge : T.plate2, T.edge, T.ink);
+      ctx.globalAlpha = open ? 1 : 0.45;
+      taxiAt(ctx, L, k.id, x + cw / 2, cy + ch * 0.72, Math.min(cw - 8, ch * 1.15), 0.55);
+      ctx.globalAlpha = 1;
+      if (!open) padlock(ctx, x + cw - 10, cy + 3);
+      if (worn) { frame(ctx, x, cy, cw, ch, T.yellow); fill(ctx, x + 2, cy + 2, 4, 4, T.yellow); }
+      if (foc) frame(ctx, x - 1, cy - 1, cw + 2, ch + 2, T.paper);
+    }
+    button(ctx, hit, ui, gx, gy + rows * (ch + 3), Math.min(gw, 90), bh, "BACK", "menu", { icon: "left" });
   }
 
   function settings(ctx, v, ui, hit) {
@@ -882,7 +1000,9 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     }
     let nStat = 0;
     for (let i = 1; i < ft.lines.length; i++) { const st = parseStat(ft.lines[i]); if (st && st.label !== "GOALS") nStat++; }
-    const head = ft.lines[0] || "";
+    const won = ft.unlocked || [];
+    const head = won.length > 1 ? won.length + " NEW PAINT JOBS IN MY TAXI!" :
+      won.length ? "NEW PAINT JOB: " + won[0] + "!" : ft.lines[0] || "";
     if (two) {
       const hWant = Math.max(20 + 30 + 5 + 22 + 5 + bh * 2 + 3 + 8, 20 + 11 + nStat * 9 + 4 + 28 + 6);
       const s = sheet(ctx, L, Math.min(360, W - sf.l - sf.r - 2), hWant, ft.title);
@@ -919,12 +1039,19 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const scr = which || ui.screen;
     NOW = ui;
     if (ui.screenT == null) ui.screenT = 0;
+    /* a card slides up into place instead of popping in (press areas do not move) */
+    const k = ui.rm ? 1 : m.clamp(ui.screenT / 0.16, 0, 1);
+    const slide = scr !== "menu" && scr !== "boot" && k < 1;
+    if (slide) { ctx.save(); ctx.translate(0, Math.round((1 - m.easeOutCubic(k)) * 14)); }
     if (scr === "menu" || scr === "boot") title(ctx, v, ui, hit);
+    else if (scr === "arena") { arenaPick(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
+    else if (scr === "garage") { garage(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
     else if (scr === "matchSetup") { setup(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
     else if (scr === "settings") { settings(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
     else if (scr === "controls") { controls(ctx, v, ui, hit); cornerButtons(ctx, layoutOf(v), ui, hit, false); }
     else if (scr === "paused") paused(ctx, v, ui, hit);
     else if (scr === "fulltime") fulltime(ctx, v, ui, hit);
+    if (slide) ctx.restore();
   }
   function hudEntry(ctx, v, ui, hit) {
     ui._hit = hit || NOHIT;
