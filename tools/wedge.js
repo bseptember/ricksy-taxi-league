@@ -24,6 +24,7 @@ const fresh = () => ({ throttle: 0, steer: 0, boost: false, jump: false, jumpEdg
 function copyThink(d, t) {
   d.throttle = t.throttle; d.steer = t.steer; d.boost = !!t.boost; d.jumpEdge = !!t.jump;
   d.carry = !!t.carry; d.shoot = !!t.shoot; d.shootEdge = !!t.shoot; d.carryEdge = !!t.carry; d.brake = !!t.brake;
+  d.moveVec = t.moveVec || null; d.ease = !!t.ease;   // as js_parts/13_main.js hands it over
 }
 const CORNERS = [[2, 2], [66, 2], [2, 103], [66, 103]];
 

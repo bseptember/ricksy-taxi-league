@@ -1,11 +1,11 @@
-/* A person's taxi is easier to drive (C.EASE), the bot's is not.
+/* A person's taxi is easier to drive (C.EASE); the two hard bots get the same tyres.
    node test/test-handling.js [dir-with-js_parts] */
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const DIR = path.resolve(process.argv[2] || path.join(__dirname, "..", "js_parts"));
 const ctx = { console, Math };
 vm.createContext(ctx);
-vm.runInContext(["01_constants.js", "02_math.js", "05_world.js", "06_sim.js"]
+vm.runInContext(["01_constants.js", "02_math.js", "05_world.js", "06_sim.js", "07_ai.js"]
   .map((f) => fs.readFileSync(path.join(DIR, f), "utf8")).join("\n;\n") + "\n;this.RTL = RTL;", ctx);
 const RTL = ctx.RTL, C = RTL.C, m = RTL.mathx, sim = RTL.sim, DT = 1 / 120;
 
@@ -63,6 +63,29 @@ ok(roll(false) > 150, "the old roll is kept for anyone else (" + roll(false).toF
   Object.assign(s.ball, { x: 34, y: 45 + 2.2 + 2.9, z: C.BALL_RADIUS });
   s.go(null, DT, { carry: true });
   ok(s.car.carrying === true, "CARRY catches a ball a little further off the nose");
+}
+console.log("-- the two hard bots drive and keep goal; the two easy ones play as before");
+{
+  const think = (level, me, ball, foe) => {
+    const car = (id, team, p) => Object.assign({ id, team, x: 34, y: 52, z: 0, vx: 0, vy: 0, heading: -Math.PI / 2, angVel: 0, boost: 0,
+      carrying: false, carryCd: 0, onGround: true, demo: { active: false, t: 0 } }, p);
+    return RTL.ai.think({ state: "play", t: 200 }, [car("P1", "blue", foe), car("AI", "orange", me)],
+      Object.assign({ x: 34, y: 52.5, z: C.BALL_RADIUS, vx: 0, vy: 0, vz: 0 }, ball), level, () => 0.5, 1 / 30, "AI");
+  };
+  for (const level of [0, 1]) {
+    const o = think(level, { x: 20, y: 80 }, { x: 34, y: 60 }, { x: 34, y: 58 });
+    ok(!o.moveVec && !o.ease, C.AI_DIFFICULTIES[level] + " still drives on tank keys, no easy tyres");
+  }
+  for (const level of [2, 3]) {
+    /* you are on a rolling ball, the bot is behind you: it goes to the line between the ball and its own goal (y = 105) */
+    const o = think(level, { x: 50, y: 75 }, { x: 34, y: 60, vx: 2 }, { x: 34, y: 58 });
+    const spot = { x: 34, y: 63 }, a = Math.atan2(spot.y - 75, spot.x - 50);
+    ok(o.ease === true && o.moveVec && Math.abs(m.angDiff(Math.atan2(o.moveVec.y, o.moveVec.x), a)) < 0.1,
+      C.AI_DIFFICULTIES[level] + " drives the way you do and gets goal side of the ball you are reaching first");
+    /* a ball on its own roof is taken toward your goal (y = 0) */
+    const c = think(level, { x: 50, y: 60, carrying: true }, { x: 50, y: 58 }, { x: 10, y: 90 });
+    ok(c.moveVec && Math.abs(m.angDiff(Math.atan2(c.moveVec.y, c.moveVec.x), Math.atan2(-60, -16))) < 0.1, C.AI_DIFFICULTIES[level] + " carries the ball toward your goal");
+  }
 }
 console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
 process.exit(failed ? 1 : 0);

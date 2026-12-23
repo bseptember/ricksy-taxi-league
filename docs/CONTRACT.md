@@ -6,10 +6,13 @@
 > additions to `RTL.audio`; they are marked **v2** below. Entity shapes, the sim,
 > the AI, events, the camera, the save key and the save format are unchanged.
 
-> **Contract version 3 (voice asks, Dec 2026).** Additions only; nothing above changed
-> meaning, and the AI plays exactly as before.
-> - `inp.ease` (the player's input, set by main while a person drives): the sim uses the
->   `C.EASE` handling numbers. The AI's input never carries it.
+> **Contract version 3 (voice asks, Dec 2026).** Nothing above changed meaning; RELAXED and
+> CASUAL play exactly as before.
+> - `inp.ease` (set by main while a person drives): the sim uses the `C.EASE` handling
+>   numbers. SHARP and NEURAL now set it too.
+> - `RTL.ai.think` at SHARP and NEURAL also returns `moveVec` and `ease` (it drives the way
+>   a person does, and stands between the ball and its goal when you will get there first).
+>   `RTL.ai.TUNE` is the difficulty table, exposed for `tools/handling.js`.
 > - `match.feel = {roll, bounce} | null`: how the ball runs on the chosen ground, the same
 >   for both sides. `null` is the original ground.
 > - `03c_arenas.js` (new, after 03b): `RTL.arenas.thumb(id, w, h)`; it registers the other

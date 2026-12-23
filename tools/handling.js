@@ -17,6 +17,8 @@ const src = ["01_constants.js", "02_math.js", "05_world.js", "06_sim.js", "07_ai
   .map((f) => fs.readFileSync(path.join(DIR, f), "utf8")).join("\n;\n");
 vm.runInContext(src + "\n;this.RTL = RTL;", ctx);
 if (process.env.EASE && ctx.RTL.C.EASE) Object.assign(ctx.RTL.C.EASE, JSON.parse(process.env.EASE));
+/* try other bot numbers: BOT='{"3":{"speed":0.9}}' */
+if (process.env.BOT) { const o = JSON.parse(process.env.BOT); for (const k in o) Object.assign(ctx.RTL.ai.TUNE[+k], o[k]); }
 const RTL = ctx.RTL, C = RTL.C, m = RTL.mathx, W = RTL.world, sim = RTL.sim, ai = RTL.ai, events = RTL.events;
 const DT = C.FIXED_DT;
 
@@ -228,6 +230,11 @@ function series(diff, player, n) {
 }
 
 const f = (x) => (+x).toFixed(2);
+/* --quick: the matches only, no drills and no bot against bot */
+const QUICK = args.indexOf("--quick") >= 0;
+const LEVELS = (process.env.LEVELS || "0,1,2,3").split(",").map(Number);
+const PLAYERS = (process.env.PLAYERS || "stick,beginner").split(",");
+if (!QUICK) {
 const u = uTurn(), c = cornerTurn(), g = letGo(), k = catchBall(300), s = soloGoal(300), to = tour(100);
 console.log("engine: " + DIR + (ARENA ? "   arena: " + ARENA : ""));
 console.log("turn right round at full speed:   " + f(u.seconds) + " s, carries on " + f(u.overshoot) + " m the old way");
@@ -236,17 +243,18 @@ console.log("let go of the stick at full speed: rolls " + f(g.metres) + " m for 
 console.log("catch a standing ball: touched " + f(k.touchedPct) + "%, first go " + f(k.firstGoPct) + "%, " + f(k.seconds) + " s, " + f(k.missesPer) + " misses a try");
 console.log("score on an empty net (30 s): " + f(s.scoredPct) + "%, " + f(s.seconds) + " s, wall hits " + f(s.wallHitsPerMin) + "/min, time on a wall " + f(s.onWallPct) + "%");
 console.log("round of spots by the boards (30 s): " + f(to.spots) + " spots, " + f(to.perSpot) + " s each, " + f(to.wallPerMin) + " wall hits/min (" + f(to.wallPerSpot) + " a spot)");
+}
 if (N > 0) {
   const names = C.AI_DIFFICULTIES;
-  for (let d = 0; d < 4; d++) {
+  for (const d of PLAYERS.indexOf("stick") >= 0 ? LEVELS : []) {
     const r = series(d, "stick", N);
     console.log("sharp scripted player v " + names[d] + " (" + N + "): won " + r.w + " drew " + r.d + " lost " + r.l + ", goals " + r.for + " - " + r.against);
   }
-  for (let d = 0; d < 4; d++) {
+  for (const d of PLAYERS.indexOf("beginner") >= 0 ? LEVELS : []) {
     const r = series(d, "beginner", N);
     console.log("beginner scripted player v " + names[d] + " (" + N + "): won " + r.w + " drew " + r.d + " lost " + r.l + ", goals " + r.for + " - " + r.against);
   }
-  for (let d = 0; d < 4; d++) {
+  for (let d = 0; d < 4 && !QUICK; d++) {
     const r = series(d, "ai", N);
     console.log("AI v AI " + names[d] + " (" + N + "): " + r.w + "/" + r.d + "/" + r.l + ", goals " + r.for + " - " + r.against + "  digest " + r.digest);
   }

@@ -621,6 +621,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     dst.carry = !!think.carry; dst.shoot = !!think.shoot;
     dst.shootEdge = !!think.shoot; dst.carryEdge = !!think.carry;
     dst.brake = !!think.brake;
+    dst.moveVec = think.moveVec || null;
+    dst.ease = !!think.ease;
   }
 
   /* ---------------- "why did nothing happen?" ---------------- */

@@ -422,6 +422,17 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
 
   /* winning opens paint jobs and the full-time card says so */
   M.S.stats = { played: 0, wins: 0, goals: 0, conceded: 0 }; M.S.arena = "karoo";
+  {
+    /* the game hands the hard bot its stick: facing east, it still heads straight for a ball to the north */
+    const was = M.S.difficulty;
+    M.S.difficulty = 3; M.startMatch("match"); Q.match.state = "play"; Q.match.stateT = 0;
+    Object.assign(Q.cars[1], { x: 34, y: 80, vx: 0, vy: 0, heading: 0 });
+    Object.assign(Q.cars[0], { x: 5, y: 5, vx: 0, vy: 0 });
+    Object.assign(Q.ball, { x: 34, y: 55, vx: 0, vy: 0 });
+    for (let k = 1; k <= 30; k++) Q.frame(40000 + k * 16);
+    ok(Q.cars[1].vy < -3 && Math.abs(Q.cars[1].vx) < -Q.cars[1].vy, "the hard bot drives the way a person does (" + Q.cars[1].vx.toFixed(1) + ", " + Q.cars[1].vy.toFixed(1) + " m/s)");
+    M.S.difficulty = was;
+  }
   M.startMatch("match");
   Q.match.score.blue = 6; Q.match.score.orange = 0;
   Q.endMatch();

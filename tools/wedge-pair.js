@@ -30,7 +30,7 @@ for (let t = process.env.ONLY ? +process.env.ONLY : 0; t < (process.env.ONLY ? +
     else { p1.moveVec = null; p1.throttle = -1; p1.steer = 0; if (esc == null) esc = i; }
     if (esc != null && escT == null && Math.hypot(p.x - px0, p.y - py0) > 4) escT = (i - esc) / 60;
     if (i === 359) { px0 = p.x; py0 = p.y; }
-    if (aiT <= 0) { aiT = 1 / 30; const o = ai.think(match, cars, ball, diff, rng, 1 / 30); ia.throttle = o.throttle; ia.steer = o.steer; ia.boost = !!o.boost; ia.jumpEdge = !!o.jump; ia.carry = !!o.carry; ia.shoot = !!o.shoot; ia.shootEdge = !!o.shoot; ia.carryEdge = !!o.carry; ia.brake = !!o.brake; }
+    if (aiT <= 0) { aiT = 1 / 30; const o = ai.think(match, cars, ball, diff, rng, 1 / 30); ia.throttle = o.throttle; ia.steer = o.steer; ia.boost = !!o.boost; ia.jumpEdge = !!o.jump; ia.carry = !!o.carry; ia.shoot = !!o.shoot; ia.shootEdge = !!o.shoot; ia.carryEdge = !!o.carry; ia.brake = !!o.brake; ia.moveVec = o.moveVec || null; ia.ease = !!o.ease; }
     sim.tickClock(match, dt, cars, ball); sim.step(match, cars, ball, { P1: p1, AI: ia }, dt, rng);
     if (process.env.ONLY && i % 30 === 0 && i < 900) console.log(i, match.state, 'p', p.x.toFixed(1), p.y.toFixed(1), sp(p).toFixed(1), 'a', a.x.toFixed(1), a.y.toFixed(1), sp(a).toFixed(1), 'b', ball.x.toFixed(1), ball.y.toFixed(1), ball.z.toFixed(1), 'demo', p.demo.active);
     if (match.state !== "play") break;
