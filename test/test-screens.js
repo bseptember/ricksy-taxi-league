@@ -173,5 +173,46 @@ console.log("-- on a TV the key hints name the buttons a remote has (it showed S
   ok(keys.every((k) => pc.bar.includes(k) && pc.help.includes(k)), "a computer keeps its keyboard hints");
 }
 
+console.log("-- the goal nets hang from the crossbar and the ad boards read the right way up");
+{
+  const seen = [], fills = [];
+  const ctx = (() => { const base = rec(); let tr = [1, 0, 0, 1, 0, 0], path = [];
+    return new Proxy(base, { get(o, p) {
+      if (p === "setTransform") return (...a) => { tr = a; };
+      if (p === "drawImage") return (img, ...a) => { seen.push({ img, tr, h: a.length > 4 ? a[3] : 0 }); };
+      if (p === "beginPath") return () => { path = []; };
+      if (p === "moveTo" || p === "lineTo") return (x, y) => { path.push([x, y]); };
+      if (p === "fill") return () => { fills.push({ style: o.fillStyle, path }); };
+      return o[p];
+    }, set(o, p, v) { o[p] = v; return true; } });
+  })();
+  const T = RTL.art.T, car = { id: "P1", team: "blue", x: 34, y: 30, z: 0, vx: 0, vy: 0, heading: 0.6, boost: 45, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  RTL.render.drawScene(ctx, { w: 480, h: 270, x0: 0, y0: 0, f: 1, q: 2, cam: { ox: 100, oy: 60, zoom: 6, rot: -0.02, sq: 0.72 }, cars: [car], ball: { x: 34, y: 8, z: 0.35, vx: 0, vy: 0, vz: 0 },
+    match: { state: "play", score: { blue: 0, orange: 0 }, t: 200 }, fx: [], lightFlicker: 1, time: 1, pads: [], juice: null, rm: false });
+  const boards = seen.filter((s) => s.img === T.boards), kerb = seen.filter((s) => s.img === T.boardBack);
+  ok(boards.length > 0 && boards.every((s) => s.tr[3] > 0), "ad boards: top row at the top (" + boards.length + " drawn)");
+  ok(kerb.length > 0 && kerb.every((s) => s.tr[3] > 0), "near kerb: top edge at the top");
+  const bar = RTL.render.toScreen(34, 0, 2.44).y, grass = RTL.render.toScreen(34, 0, 0).y;
+  const sets = [T.net.blue, T.net.orange];
+  const nets = seen.filter((s) => sets.some((n) => s.img === n.back || s.img === n.side) && s.tr[5] < RTL.render.toScreen(34, 20, 0).y);
+  ok(nets.length > 0 && nets.every((s) => s.tr[5] + s.tr[3] * s.h <= grass + 1 && s.tr[3] > 0), "far net: from the bar down to the grass (" + nets.length + " drawn)");
+
+  console.log("-- each floodlight shadow is joined to the taxi, not a loose tile beside it");
+  const c = RTL.render.toScreen(car.x, car.y, 0);
+  const inside = (p) => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], k = (b[0] - a[0]) * (c.y - a[1]) - (b[1] - a[1]) * (c.x - a[0]); if (Math.abs(k) < 1e-6) continue; if (s && Math.sign(k) !== s) return false; s = Math.sign(k); } return true; };
+  const shades = fills.filter((f) => /^rgba\(4,10,8/.test(f.style) && f.path.length >= 4);
+  ok(shades.length >= 5 && shades.every((f) => inside(f.path)), shades.filter((f) => inside(f.path)).length + " of " + shades.length + " shadows reach under the taxi");
+}
+
+console.log("-- the key hints wait until GO! has gone");
+{
+  texts = [];
+  const L = { UW: 480, UH: 270, u: 4, artCss: 1, deck: "none", touch: false, safe: { t: 3, r: 3, b: 3, l: 3 }, playU: R(0, 0, 480, 270), btn: {}, stick: null, fs: null, home: null, gauge: R(4, 250, 100, 13), scoreBox: null };
+  const car = { x: 34, y: 20, z: 0, vx: 0, vy: 0, heading: 1.57, boost: 45, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  const v = { w: L.UW, h: L.UH, L, match: { state: "play", stateT: 0, firstDriveT: 0.2, score: { blue: 0, orange: 0 }, t: 299 }, time: 1, cam: {}, playerCar: car, cars: [car], ball: { x: 34, y: 22, z: 0.35 } };
+  RTL.ui.hud(rec(), v, session({ screen: "playing", kickoffNo: 1, countdown: "GO!", countT: 0.2 }), { add() {} });
+  ok(texts.some((t) => t.str === "GO!") && !texts.some((t) => t.str === "DRIVE"), "no hints under GO!");
+}
+
 console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
 process.exit(failed ? 1 : 0);

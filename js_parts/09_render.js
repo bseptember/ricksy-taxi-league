@@ -46,7 +46,8 @@ RTL.render = (function (C, m, W, S, A) {
   function toScreen(x, y, z, out) { return proj(x, y, z, out || { x: 0, y: 0 }); }
   function artK() { return rc.k; }
 
-  /* affine-mapped planar texture: origin O, one-texel steps U and V (world) */
+  /* affine-mapped planar texture: origin O, one-texel steps U and V (world).
+     Rows run down the picture: a wall hung from its top edge needs V.z < 0 */
   function plane(ctx, tex, sx, sy, sw, sh, ox, oy, oz, ux, uy, uz, vx, vy, vz) {
     const k = rc.k, c = rc.c, s = rc.s, sq = rc.sq;
     ctx.setTransform(
@@ -197,7 +198,7 @@ RTL.render = (function (C, m, W, S, A) {
       if (!T.boardBack) return;
       const L = a1 - a0;
       plane(ctx, T.boardBack, 0, 0, 8, 3, bx + sd.ax * a0, by + sd.ay * a0, 0.55,
-        sd.ax * L / 8, sd.ay * L / 8, 0, 0, 0, 0.55 / 3);
+        sd.ax * L / 8, sd.ay * L / 8, 0, 0, 0, -0.55 / 3);
       return;
     }
     const goalOn = view.juice && view.juice.boardsGoal;
@@ -216,7 +217,7 @@ RTL.render = (function (C, m, W, S, A) {
       plane(ctx, tex, u, 0, run, A.BOARD_ROWS,
         bx + sd.ax * at, by + sd.ay * at, BOARD_H,
         sd.ax * dir / A.BOARD_T, sd.ay * dir / A.BOARD_T, 0,
-        0, 0, BOARD_H / A.BOARD_ROWS);
+        0, 0, -BOARD_H / A.BOARD_ROWS);
       done += run; u = (u + run) % tw;
     }
   }
@@ -366,11 +367,11 @@ RTL.render = (function (C, m, W, S, A) {
     const netPass = backFar ? 0 : 1, framePass = backFar ? 1 : 0;
     if (pass === netPass) {
       const us = dep / T.gd;
-      if (backFar) plane(ctx, set.back, 0, 0, T.gw, T.gh, gx - half, yb, Hh, 1 / NT, 0, 0, 0, 0, Hh / T.gh);
-      plane(ctx, set.side, 0, 0, T.gd, T.gh, gx - half, end, Hh, 0, d * us, 0, 0, 0, Hh / T.gh);
-      plane(ctx, set.side, 0, 0, T.gd, T.gh, gx + half, end, Hh, 0, d * us, 0, 0, 0, Hh / T.gh);
+      if (backFar) plane(ctx, set.back, 0, 0, T.gw, T.gh, gx - half, yb, Hh, 1 / NT, 0, 0, 0, 0, -Hh / T.gh);
+      plane(ctx, set.side, 0, 0, T.gd, T.gh, gx - half, end, Hh, 0, d * us, 0, 0, 0, -Hh / T.gh);
+      plane(ctx, set.side, 0, 0, T.gd, T.gh, gx + half, end, Hh, 0, d * us, 0, 0, 0, -Hh / T.gh);
       plane(ctx, set.roof, 0, 0, T.gw, T.gd, gx - half, end, Hh, 1 / NT, 0, 0, 0, d * us, 0);
-      if (!backFar) plane(ctx, set.back, 0, 0, T.gw, T.gh, gx - half, yb, Hh, 1 / NT, 0, 0, 0, 0, Hh / T.gh);
+      if (!backFar) plane(ctx, set.back, 0, 0, T.gw, T.gh, gx - half, yb, Hh, 1 / NT, 0, 0, 0, 0, -Hh / T.gh);
       ident(ctx);
       /* back stanchions */
       proj(gx - half, yb, 0, P); proj(gx - half, yb, Hh, Q);
@@ -404,21 +405,36 @@ RTL.render = (function (C, m, W, S, A) {
     const n = view.q > 0 && !sun ? 4 : 1;
     const hx = Math.cos(car.heading) * 2.15, hy = Math.sin(car.heading) * 2.15;
     const wx = -Math.sin(car.heading) * 0.98, wy = Math.cos(car.heading) * 0.98;
-    const zEff = car.z + 1.0;
     ctx.fillStyle = "rgba(4,10,8," + (sun ? 0.3 : 0.16 * lit + 0.04).toFixed(3) + ")";
+    /* the shadow of the whole body: its floor's shadow swept to its roof's, so on
+       the ground it grows out from under the wheels instead of lying loose beside them */
+    const z0 = car.z, z1 = car.z + 1.0;
     for (let i = 0; i < n; i++) {
-      let ox = 0, oy = 0;
-      if (sun) { ox = sun[0] * zEff; oy = sun[1] * zEff; }
+      let ox = 0, oy = 0, dx = 0, dy = 0;
+      if (sun) { ox = sun[0] * z0; oy = sun[1] * z0; dx = sun[0] * z1 - ox; dy = sun[1] * z1 - oy; }
       else if (n > 1) {
-        const f = zEff / (LIGHT_Z - zEff);
-        ox = (car.x - MASTS[i][0]) * f; oy = (car.y - MASTS[i][1]) * f;
+        const lx = car.x - MASTS[i][0], ly = car.y - MASTS[i][1];
+        const f0 = z0 / (LIGHT_Z - z0), f1 = z1 / (LIGHT_Z - z1);
+        ox = lx * f0; oy = ly * f0; dx = lx * f1 - ox; dy = ly * f1 - oy;
       }
       const cx = car.x + ox, cy = car.y + oy;
       ctx.beginPath();
-      proj(cx + hx + wx, cy + hy + wy, 0, P); ctx.moveTo(P.x, P.y);
-      proj(cx + hx - wx, cy + hy - wy, 0, P); ctx.lineTo(P.x, P.y);
-      proj(cx - hx - wx, cy - hy - wy, 0, P); ctx.lineTo(P.x, P.y);
-      proj(cx - hx + wx, cy - hy + wy, 0, P); ctx.lineTo(P.x, P.y);
+      let first = true;
+      for (let k = 0; k < 4; k++) {
+        /* corner k sits between the walls before and after it; a wall facing the
+           sweep takes the roof's corners, the others the floor's */
+        const sf = k === 0 || k === 3 ? 1 : -1, ss = k < 2 ? 1 : -1;
+        const px = cx + hx * sf + wx * ss, py = cy + hy * sf + wy * ss;
+        const side = (wx * dx + wy * dy) * ss > 0, end = (hx * dx + hy * dy) * sf > 0;
+        /* walls in order: side(+w) from 0 to 1, tail from 1 to 2, side(-w) from 2 to 3, nose from 3 to 0 */
+        const before = k & 1 ? side : end, after = k & 1 ? end : side;
+        for (let t = 0; t < 2; t++) {
+          const roof = t ? after : before;
+          if (t && before === after) break;
+          proj(px + (roof ? dx : 0), py + (roof ? dy : 0), 0, P);
+          if (first) { ctx.moveTo(P.x, P.y); first = false; } else ctx.lineTo(P.x, P.y);
+        }
+      }
       ctx.closePath(); ctx.fill();
     }
     /* contact shadow straight below */

@@ -506,7 +506,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   function keyHints(ctx, L, v, ui) {
     const match = v.match;
     if (L.touch || match.firstDriveT == null || match.firstDriveT >= 8 || ui.kickoffNo !== 1) return;
-    if (ui.banner && ui.banner.t > 0) return;
+    if ((ui.banner && ui.banner.t > 0) || ui.countdown != null) return;
     const P = L.playU;
     const rows = onTv() ? HINT_TV : HINT_KEYS;
     let w = 0;
