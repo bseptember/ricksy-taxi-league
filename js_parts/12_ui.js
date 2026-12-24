@@ -496,12 +496,19 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     fill(ctx, Math.round(P.x + (P.w - tw(s2) - 12) / 2), y + 22, tw(s2) + 12, 11, T.ink);
     tx(ctx, s2, P.x + P.w / 2, y + 24, T.paper, "center");
   }
+  /* a TV remote has arrows, OK and Back only: never tell it to press SHIFT */
+  function onTv() {
+    const nav = window.navigator;
+    return !!nav && /Tizen|SMART-TV|SmartTV|Web0S|NetCast|BRAVIA|AFT[A-Z]|GoogleTV|Android TV/i.test(nav.userAgent || "");
+  }
+  const HINT_KEYS = [["ARROWS", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE", "JUMP"], ["F", "SHOOT"], ["C", "CARRY"]];
+  const HINT_TV = [["ARROWS", "DRIVE"], ["OK", "SHOOT"], ["HOLD OK", "BOOST"], ["BACK", "PAUSE"]];
   function keyHints(ctx, L, v, ui) {
     const match = v.match;
     if (L.touch || match.firstDriveT == null || match.firstDriveT >= 8 || ui.kickoffNo !== 1) return;
     if (ui.banner && ui.banner.t > 0) return;
     const P = L.playU;
-    const rows = [["ARROWS", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE", "JUMP"], ["F", "SHOOT"], ["C", "CARRY"]];
+    const rows = onTv() ? HINT_TV : HINT_KEYS;
     let w = 0;
     for (let i = 0; i < rows.length; i++) w += tw(rows[i][0]) + 6 + tw(rows[i][1]) + 10;
     w -= 4;
@@ -875,9 +882,10 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   const HELP_KEYS = [["ARROWS / WASD", "DRIVE"], ["SHIFT", "BOOST"], ["SPACE", "JUMP. TWICE TO FLIP"],
     ["F", "SHOOT"], ["C", "HOLD: CARRY THE BALL"], ["B", "SWITCH CAMERA"], ["P", "PAUSE"], ["M", "SOUND ON / OFF"],
     ["TV: OK", "SHOOT. HOLD TO BOOST"], ["TV: BACK", "PAUSE"]];
+  const HELP_TV = [["ARROWS", "DRIVE"], ["OK", "SHOOT"], ["HOLD OK", "BOOST"], ["BACK", "PAUSE"]];
   function controls(ctx, v, ui, hit) {
     const L = layoutOf(v), bh = pressH(L);
-    const rows = L.touch ? HELP_TOUCH : HELP_KEYS;
+    const rows = L.touch ? HELP_TOUCH : onTv() ? HELP_TV : HELP_KEYS;
     const wWant = L.UW >= 260 ? 250 : 178;
     const goal = "PUT THE BALL IN THE ORANGE GOAL. MOST GOALS IN 5 MINUTES WINS.";
     const lines = wrap(goal, Math.min(wWant, L.UW - L.safe.l - L.safe.r - 2) - 12);

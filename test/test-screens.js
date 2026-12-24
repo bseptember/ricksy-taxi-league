@@ -152,5 +152,26 @@ console.log("-- a short sideways screen (vivo, address bar and bottom bar both s
   }
 }
 
+console.log("-- on a TV the key hints name the buttons a remote has (it showed SHIFT, SPACE, F and C)");
+{
+  const desk = () => ({ UW: 480, UH: 270, u: 4, artCss: 1, deck: "none", touch: false, safe: { t: 3, r: 3, b: 3, l: 3 }, playU: R(0, 0, 480, 270), btn: {}, stick: null, fs: null, home: null, gauge: R(4, 250, 100, 13), scoreBox: null });
+  const car = { x: 34, y: 20, z: 0, vx: 0, vy: 0, heading: 1.57, boost: 45, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  const words = (ua) => {
+    window.navigator = { userAgent: ua };
+    texts = [];
+    const L = desk(), v = { w: L.UW, h: L.UH, L, match: { state: "play", stateT: 0, firstDriveT: 1, score: { blue: 0, orange: 0 }, t: 290 }, time: 1, cam: {}, playerCar: car, cars: [car], ball: { x: 34, y: 22, z: 0.35 } };
+    RTL.ui.hud(rec(), v, session({ screen: "playing", kickoffNo: 1 }), { add() {} });
+    const bar = texts.map((x) => x.str);
+    const help = menu(desk(), session({ screen: "controls", focus: "x" })).texts.map((x) => x.str);
+    return { bar, help };
+  };
+  const tv = words("Mozilla/5.0 (SMART-TV; LINUX; Tizen 5.0) AppleWebKit/537.36 Version/5.0 TV Safari/537.36");
+  const pc = words("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0");
+  const keys = ["SHIFT", "SPACE", "F", "C"];
+  ok(tv.bar.includes("OK") && tv.bar.includes("SHOOT") && tv.bar.includes("BOOST") && !keys.some((k) => tv.bar.includes(k)), "TV match bar: " + tv.bar.slice(-8).join(" "));
+  ok(!keys.some((k) => tv.help.includes(k)) && tv.help.includes("OK"), "TV how-to-play card has remote buttons only");
+  ok(keys.every((k) => pc.bar.includes(k) && pc.help.includes(k)), "a computer keeps its keyboard hints");
+}
+
 console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
 process.exit(failed ? 1 : 0);
