@@ -235,6 +235,23 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     return o;
   }
 
+  /* A page zoomed to 200% (or a very small screen) has too few CSS pixels for the cards at
+     their usual size. Then the lettering is drawn as large as still fits, never larger. */
+  function fitUi(pick, want, cssW, cssH, dpr) {
+    let best = null;
+    for (let pd = Math.max(1, pick.pd - 2); pd <= pick.pd; pd++) {
+      for (let u = 1; u <= 8; u++) {
+        const up = pd * u / dpr;
+        if (up > want + 0.001) break;
+        if ((cssW * dpr / pd) * (cssH * dpr / pd) > 620000) continue;
+        if (!best || up >= best.up - 0.001) best = { pd: pd, u: u, up: up };
+      }
+    }
+    if (!best) return;
+    pick.pd = best.pd; pick.u = best.u; pick.artCss = best.pd / dpr;
+    pick.vw = Math.max(64, Math.ceil(cssW / pick.artCss)); pick.vh = Math.max(64, Math.ceil(cssH / pick.artCss));
+  }
+
   function resize() {
     if (!canvas) return;
     const cssW = Math.max(160, window.innerWidth || 800), cssH = Math.max(120, window.innerHeight || 600);
@@ -243,18 +260,23 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     const ins = safeInsets();
     /* decks (CSS px): sideways phones get side panels, upright phones a bottom deck */
     let deck = "none", lp = 0, rp = 0, bp = 0, tp = 0;
+    const flat = cssW >= cssH * 1.25;
+    /* 1 on every usual screen; less when the page is zoomed in or the screen is tiny */
+    const k = Math.min(1, cssW / (flat ? 560 : 300), cssH / (flat ? 210 : 440));
+    L.tap = k < 0.75 ? Math.max(24, 44 * k) : 44;
     if (touch) {
-      if (cssW >= cssH * 1.25) {
+      if (flat) {
         deck = "sides";
-        lp = Math.round(m.clamp(cssW * 0.19, 124, 168)) + ins.l;
-        rp = Math.round(m.clamp(cssW * 0.235, 158, 196)) + ins.r;
+        lp = Math.round(m.clamp(cssW * 0.19, 124 * k, 168)) + ins.l;
+        rp = Math.round(m.clamp(cssW * 0.235, 158 * k, 196)) + ins.r;
       } else {
         deck = "bottom";
-        bp = Math.round(m.clamp(cssH * 0.3, 204, 264)) + ins.b;
-        tp = 52 + ins.t;
+        bp = Math.round(m.clamp(cssH * 0.3, 204 * k, 264)) + ins.b;
+        tp = Math.round(52 * k) + ins.t;
       }
     }
     const pick = render.pickSizes(cssW - lp - rp, cssH - bp - tp, dpr, cssW, cssH, Q.coarse);
+    if (k < 1) fitUi(pick, 2 * k, cssW, cssH, dpr);
     L.cssW = cssW; L.cssH = cssH; L.pd = pick.pd; L.artCss = pick.artCss; L.u = pick.u;
     L.vw = pick.vw; L.vh = pick.vh; L.camDpr = pick.camDpr;
     L.f = 1 / (pick.artCss * pick.camDpr);
@@ -280,8 +302,9 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     L.top = deck === "bottom" ? rectU(0, 0, L.UW, TP) : null;
     L.btn = {}; L.stick = null; L.fs = null;
     const il = toU(ins.l), ir = toU(ins.r), ib = toU(ins.b), it = toU(ins.t);
+    const sm = Math.max(24, Math.ceil(L.tap / up));      // camera, pause, full screen: 44 CSS px on tablets too
     if (deck === "sides") {
-      const rx = L.UW - RP + 3, rw = RP - 6 - ir, sm = 24;
+      const rx = L.UW - RP + 3, rw = RP - 6 - ir;
       const gap = Math.max(2, Math.floor((rw - sm * 3) / 2));
       L.btn.cam = rectU(rx, 3 + it, sm, sm);
       L.btn.pause = rectU(rx + sm + gap, 3 + it, sm, sm);
@@ -306,12 +329,12 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       L.btn.shoot = rectU(rx + bw + 4, by0, bw, bh);
       L.btn.jump = rectU(rx, by0 + bh + 4, bw, bh);
       L.btn.boost = rectU(rx + bw + 4, by0 + bh + 4, bw, bh);
-      const mw = 24, mx = rx - mw - 5;
+      const mw = sm, mx = rx - mw - 5;
       L.btn.cam = rectU(mx, by0, mw, bh);
       L.btn.pause = rectU(mx, by0 + bh + 4, mw, bh);
       L.stick = rectU(0, by0 - 2, mx - 3, dh - 20);
-      L.fs = rectU(L.UW - 26, it + 1, 24, 24);
-      L.scoreBox = rectU(2, it + 1, L.UW - 30, TP - it - 2);
+      L.fs = rectU(L.UW - sm - 2, it + 1, sm, sm);
+      L.scoreBox = rectU(2, it + 1, L.UW - sm - 6, TP - it - 2);
     } else {
       L.gauge = null; L.scoreBox = null;
       /* touch without a deck never happens; desktop/TV keeps a corner pause button */
@@ -957,7 +980,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     audio.init();
     if (S.screen === "boot") { act("boot"); return; }
     const h = regionAt(e);
-    if (h) { S.press = h.id; if (menuOpen()) S.focus = h.id; }
+    /* the sound button on a card cannot hold focus: pressing it must not take focus off the card */
+    if (h) { S.press = h.id; if (menuOpen() && !h.noFocus) S.focus = h.id; }
   }
   function onMove(e) {
     if (!menuOpen() || (e.pointerType && e.pointerType !== "mouse")) return;
@@ -991,11 +1015,16 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     /* nothing further that way (HOME / MUTE sit alone at the edge): Up or Down wraps back to the first control */
     if (!best && dy !== 0 && items[0] !== cur) best = items[0];
     if (best) { S.focus = best.id; audio.play("ui_move"); }
+    /* someone who came by Tab and goes on with the arrows: the old outline must not stay behind */
+    const a = document.activeElement;
+    if (a && a.blur && ((fsEl && a === fsEl) || (homeEl && a === homeEl && S.focus !== "home"))) a.blur();
   }
   function onKey(e) {
     const k = input.keyName(e);
     audio.init();
     if (S.screen === "boot") { act("boot"); navArm(); return; }
+    /* the full-screen button reached by Tab: OK belongs to it, not to the menu behind it */
+    if (fsEl && document.activeElement === fsEl && menuOpen() && (k === "Enter" || k === "NumpadEnter" || k === "Space")) return;
     if (k === "Escape" || k === "Backspace" || k === "BrowserBack") {
       if (backAction()) { if (e.preventDefault) e.preventDefault(); navDrop(); }
       return;
@@ -1078,7 +1107,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     const stop = (e) => e.stopPropagation();   // never a game or menu tap
     fsEl.addEventListener("pointerdown", stop);
     fsEl.addEventListener("touchstart", stop, { passive: true });
-    fsEl.addEventListener("click", (e) => { e.stopPropagation(); fsToggle(); });
+    fsEl.addEventListener("click", (e) => { e.stopPropagation(); fsToggle(); if (e.detail && fsEl.blur) fsEl.blur(); });   // a finger leaves no focus behind
     /* also follows the Android back gesture leaving full screen */
     document.addEventListener("fullscreenchange", fsSync);
     document.addEventListener("webkitfullscreenchange", fsSync);

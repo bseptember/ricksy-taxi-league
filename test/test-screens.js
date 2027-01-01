@@ -214,5 +214,36 @@ console.log("-- the key hints wait until GO! has gone");
   ok(texts.some((t) => t.str === "GO!") && !texts.some((t) => t.str === "DRIVE"), "no hints under GO!");
 }
 
+console.log("-- the smallest phones (320 x 568 upright, 568 x 320 sideways): words stay in their box, buttons on the screen");
+{
+  const tiny = () => Object.assign(up(), { UW: 160, UH: 284, fs: R(134, 1, 24, 24), scoreBox: R(2, 1, 130, 24), playU: R(0, 26, 160, 156), gauge: R(4, 187, 152, 13) });
+  const flat = () => Object.assign(side(), { UW: 284, UH: 160, fs: R(257, 3, 24, 24), playU: R(62, 0, 143, 160), scoreBox: R(3, 3, 56, 46) });
+  const ft = { title: "FULL TIME", verdict: "YOU LOSE", won: "loss", score: "10-12", mode: "match", unlocked: [], career: { played: 2, wins: 1, draws: 0, losses: 1, winRate: 50, form: "WL" },
+    lines: ["THE DERBY ENDS ALL SQUARE!", "GOALS 10 - 12", "SHOTS 1 - 2", "POSSESSION 50%", "TOP CARRY 1.0s - 2.0s", "TOP SPEED 122 - 97 KM/H", "SAVES 0 - 0", "DEMOS 0 - 0"] };
+  for (const [shape, make] of [["320x568", tiny], ["568x320", flat]]) {
+    for (const screen of ["menu", "arena", "garage", "matchSetup", "settings", "controls", "fulltime"]) {
+      const L = make(), d = menu(L, session({ screen, focus: "x", fullTime: ft })), bad = [];
+      for (const h of d.hits) if (h.x < 0 || h.y < 0 || h.x + h.w > L.UW || h.y + h.h > L.UH) bad.push(h.id + " off the screen");
+      for (const t of d.texts) {
+        if (t.str.indexOf("+++") >= 0) continue;
+        if (t.x < 1 || t.x + t.w > L.UW - 1 || t.y + t.h > L.UH) bad.push(t.str + " cut off");
+        for (const h of d.hits) if (overlap(t, h) && (t.x < h.x + 1 || t.x + t.w > h.x + h.w - 1)) bad.push(t.str + " runs out of " + h.id);
+      }
+      if (screen === "fulltime") {
+        const a = d.texts.find((t) => t.str === "10"), b = d.texts.find((t) => t.str === "12");
+        if (overlap(a, b)) bad.push("10 and 12 on each other");
+      }
+      ok(!bad.length, shape + " " + screen + (bad.length ? ": " + bad.join(", ") : ""));
+    }
+  }
+  texts = [];
+  const L = flat(), car = { x: 34, y: 20, z: 0, vx: 0, vy: 0, heading: 1.57, boost: 45, boostHeld: false, carrying: false, demo: { active: false, t: 0 } };
+  const v = { w: L.UW, h: L.UH, L, match: { state: "goal", stateT: 1, score: { blue: 10, orange: 12 }, t: 200 }, time: 1, cam: {}, playerCar: car, cars: [car], ball: { x: 34, y: 22, z: 0.35 } };
+  RTL.ui.hud(rec(), v, session({ screen: "playing", kickoffNo: 2, banner: { text: "GOAL!", sub: "IBHOKISI FC SCORES  128 KM/H", tag: "", t: 1, total: 1.8, big: true, team: "orange" } }), { add() {} });
+  const subs = texts.filter((t) => /SCORES|KM\/H/.test(t.str) && t.y > 100);
+  ok(subs.length && subs.every((t) => t.x >= L.playU.x && t.x + t.w <= L.playU.x + L.playU.w), "568x320 goal: who scored and how fast is not cut off");
+  ok(!texts.some((a) => texts.some((b) => a.str === "AMA" && b.str === "YOU" && overlap(a, b))), "568x320 score of ten: YOU does not lie on AMA");
+}
+
 console.log("\n==============================\nPASSED: " + passed + "  FAILED: " + failed);
 process.exit(failed ? 1 : 0);

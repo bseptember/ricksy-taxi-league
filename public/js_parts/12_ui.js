@@ -90,10 +90,10 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       btn: {}, stick: null, fs: null, home: null, gauge: null, scoreBox: null,
       left: null, right: null, bottom: null, top: null };
   }
-  /* smallest comfortable press target in UI px (44 CSS px on touch) */
+  /* smallest comfortable press target in UI px (44 CSS px on touch; main lowers it on a zoomed page) */
   function pressH(L) {
     const up = (L.artCss || 1) * (L.u || 1);
-    return L.touch ? Math.max(22, Math.ceil(44 / up)) : 18;
+    return L.touch ? Math.max(22, Math.ceil((L.tap || 44) / up)) : 18;
   }
 
   /* ---------------- controls ---------------- */
@@ -231,7 +231,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     tx(ctx, TEAM.orange.code, x + 4, r.y + rowH + 5, T.ink, "left");
     digitCell(ctx, x + w - cell, r.y + rowH, cell, rowH, match.score.orange, "orange", ui.scoreT ? ui.scoreT.orange : 9, ui.rm);
     clockCell(ctx, x, r.y + rowH * 2, w, 12, match, time, ui.rm);
-    if (w > 58) tx(ctx, "YOU", x + w - cell - 3, r.y + 5, T.blueLt, "right");
+    if (w > 58 && w - cell >= 42) tx(ctx, "YOU", x + w - cell - 3, r.y + 5, T.blueLt, "right");
   }
 
   /* ---------------- boost meter ---------------- */
@@ -411,17 +411,21 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     if (b.big) {
       const tm = TEAM[b.team] || TEAM.blue;
       const wT = tw(b.text, "d", 2), pw = wT + 26, ph = 34;
-      const x = Math.round(cx - pw / 2) + slide, y = P.y + Math.min(Math.round(P.h * 0.63), P.h - 54);
+      /* who scored and how fast: on two lines where one would be cut off */
+      const subs = !b.sub ? [] : tw(b.sub) + 14 <= P.w - 8 ? [b.sub] : b.sub.split("  ");
+      const x = Math.round(cx - pw / 2) + slide, y = P.y + Math.min(Math.round(P.h * 0.63), P.h - 45 - 9 * Math.max(1, subs.length));
       slant(ctx, x + 2, y + 3, pw, ph, T.ink);
       slant(ctx, x, y, pw, ph, tm.c);
       fill(ctx, x + 8, y, pw - 8, 1, tm.lt);
       tx(ctx, b.text, x + pw / 2 + 4, y + 4, T.paper, "center", { font: "d", scale: 2, shadow: tm.dk });
-      if (b.sub) {
-        const sw = Math.min(P.w - 8, Math.max(pw, tw(b.sub) + 14));
-        const sx = Math.round(cx - sw / 2) - slide;
-        fill(ctx, sx, y + ph + 2, sw, 11, T.ink);
-        fill(ctx, sx, y + ph + 2, 3, 11, tm.c);
-        tx(ctx, b.sub, sx + sw / 2 + 1, y + ph + 4, T.paper, "center");
+      if (subs.length) {
+        let sw = pw;
+        for (let i = 0; i < subs.length; i++) sw = Math.max(sw, tw(subs[i]) + 14);
+        sw = Math.min(P.w - 8, sw);
+        const sx = Math.round(cx - sw / 2) - slide, sh = 2 + 9 * subs.length;
+        fill(ctx, sx, y + ph + 2, sw, sh, T.ink);
+        fill(ctx, sx, y + ph + 2, 3, sh, tm.c);
+        for (let i = 0; i < subs.length; i++) tx(ctx, subs[i], sx + sw / 2 + 1, y + ph + 4 + i * 9, T.paper, "center");
       }
       if (b.tag && el > 0.25) {
         const gw = tw(b.tag) + 12;
@@ -467,7 +471,16 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const P = L.playU;
     const a = TEAM.blue.name, b = TEAM.orange.name;
     const wa = tw(a) + 10, wb = tw(b) + 10, w = wa + 11 + wb;
-    const x = Math.round(P.x + (P.w - w) / 2), y = P.y + Math.round(P.h * 0.66);
+    const x = Math.round(P.x + (P.w - w) / 2);
+    let y = P.y + Math.round(P.h * 0.66);
+    /* never on top of your own taxi: below its back bumper, as far as the picture goes */
+    const car = v.playerCar;
+    if (car) {
+      const back = toUI(L, car.x - Math.cos(car.heading) * 2.6, car.y - Math.sin(car.heading) * 2.6, 0).y;
+      let end = P.y + P.h - 1;
+      if (L.deck === "none") end = L.UH - L.safe.b - (x < L.safe.l + 145 ? 16 : 0);      // the boost meter and speed
+      if (back > y - 20) y = Math.max(y, Math.min(Math.round(back) + 3, end - 36));
+    }
     drop(ctx, x, y, w, 13);
     fill(ctx, x, y, wa, 13, T.blue); tx(ctx, a, x + 5, y + 3, T.paper, "left", { shadow: T.blueDk });
     fill(ctx, x + wa, y, 11, 13, T.ink); tx(ctx, "v", x + wa + 3, y + 3, T.paper);
@@ -539,7 +552,9 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       const r = L.scoreBox;
       /* the sound button joins the full-screen one on the pause sheet: keep the bug clear of both */
       const cb = L.fs && ui.fsShown ? cornerBox(L, ui) : null;
-      const room = cb ? Math.max(40, cb.x - 3 - r.x) : r.w;
+      let room = cb ? Math.max(40, cb.x - 3 - r.x) : r.w;
+      /* ten goals or more: the wider score takes the whole strip, or its left end was cut off */
+      if (75 + scoreW(match.score.blue) + scoreW(match.score.orange) > room + 4) room = r.w;
       bugRow(ctx, r.x, r.y + Math.max(0, Math.floor((r.h - 16) / 2)), match, ui, v.time, Math.min(r.w, room));
       if (match.overtime) tx(ctx, "GOLDEN GOAL", P.x + P.w / 2, P.y + 4, T.yellow, "center", { shadow: T.ink });
     } else {
@@ -640,12 +655,13 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       const cw = Math.min(W - sf.l - sf.r - 4, 176);
       const x = Math.round((W - cw) / 2);
       /* shade bands top and bottom: stepped, no gradients */
-      const topH = sf.t + 30 + 78;
+      const cb = cornerBox(L, ui), nameY = Math.max(sf.t + 30, cb.y + cb.h + 2);
+      const topH = nameY + 78;
       shade(ctx, 0, 0, W, topH, 0.62); shade(ctx, 0, topH, W, 4, 0.4); shade(ctx, 0, topH + 4, W, 4, 0.2);
       const botH = ph + 3 + (bh + 3) * 3 + 13 + sf.b + 10;
       shade(ctx, 0, H - botH, W, botH, 0.66); shade(ctx, 0, H - botH - 4, W, 4, 0.4); shade(ctx, 0, H - botH - 8, W, 4, 0.2);
       const wmW = tw("RICKSY", "d", 2) + 10;
-      wordmark(ctx, Math.round((W - wmW) / 2), sf.t + 30);
+      wordmark(ctx, Math.round((W - wmW) / 2), nameY);
       let y = H - sf.b - 13 - (bh + 3) * 3 - ph - 3;
       button(ctx, hit, ui, x, y, cw, ph, "PLAY MATCH", "playMatch", { primary: true, big: true });
       y += ph + 3;
@@ -659,7 +675,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       homeButton(ctx, L, ui, hit, { x: x, y: y, w: cw, h: bh });
       ticker(ctx, L, v, ui, 0, W, H - sf.b - 10);
     } else {
-      const cw = Math.max(160, Math.min(208, Math.round(W * 0.46)));
+      const cw = Math.max(168, Math.min(208, Math.round(W * 0.46)));
       const x = sf.l + 2;
       /* a dark wipe behind the menu column, leaning like a broadcast panel */
       const pw = x + cw + 14;
@@ -696,9 +712,9 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   }
 
   /* ---------------- sheets ---------------- */
-  function sheet(ctx, L, wWant, hWant, name) {
+  /* where a card of this size ends up (it may get narrower beside the corner buttons) */
+  function place(L, wWant, hWant) {
     const W = L.UW, H = L.UH, sf = L.safe;
-    shade(ctx, 0, 0, W, H, 0.6);
     let w = Math.min(wWant, W - sf.l - sf.r - 2);
     const h = Math.min(hWant, H - sf.t - sf.b);
     let x = Math.round((W - w) / 2), y = Math.max(sf.t, Math.round((H - h) / 2));
@@ -708,6 +724,16 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       if (cb.y + cb.h + 3 + h <= H - sf.b) y = cb.y + cb.h + 3;
       else { w = Math.min(w, cb.x - 3 - sf.l - 1); x = Math.max(sf.l + 1, Math.min(x, cb.x - 3 - w)); }
     }
+    return { x: x, y: y, w: w, h: h };
+  }
+  /* the height a card may have and still keep its full width under the corner buttons */
+  function below(L) {
+    const cb = cornerBox(L, NOW);
+    return L.UH - L.safe.b - (cb.y + cb.h + 3);
+  }
+  function sheet(ctx, L, wWant, hWant, name) {
+    shade(ctx, 0, 0, L.UW, L.UH, 0.6);
+    const p = place(L, wWant, hWant), x = p.x, y = p.y, w = p.w, h = p.h;
     ctx.globalAlpha = 0.6; fill(ctx, x + 2, y + 3, w, h, T.ink); ctx.globalAlpha = 1;
     fill(ctx, x, y, w, h, T.plate);
     frame(ctx, x, y, w, h, T.edge);
@@ -723,15 +749,21 @@ RTL.ui = (function (C, m, spr, render, input, events) {
 
   function setup(ctx, v, ui, hit) {
     const L = layoutOf(v), bh = pressH(L);
-    const wide = L.UW - L.safe.l - L.safe.r >= 250;
-    const rowsD = wide ? 1 : 2;
     const ch = Math.max(bh, 22);      // two lines of lettering need 22, even with a mouse
-    const hWant = 20 + 15 + 4 + 9 + rowsD * (bh + 3) + 2 + 9 + ch + 3 + 4 + bh + 8;
+    const tall = L.UH - L.safe.t - L.safe.b;
+    const full = function (rows) { return 20 + 15 + 4 + 9 + rows * (bh + 3) + 2 + 9 + ch + 3 + 4 + bh + 8; };
+    const bare = function (rows) { return 20 + rows * (bh + 3) + (ch + 3) + bh + 3; };
+    let wide = L.UW - L.safe.l - L.safe.r >= 250;
+    /* four in a row need 239 or RELAXED runs out of its button: then two and two */
+    if (wide && place(L, 264, full(1) > tall ? bare(1) : full(1)).w < 239) wide = false;
+    const rowsD = wide ? 1 : 2;
+    const hFull = full(rowsD);
     /* too short for it all (sideways, both browser bars showing): the buttons only */
-    const short = wide && hWant > L.UH - L.safe.t - L.safe.b;
-    const s = sheet(ctx, L, wide ? 264 : 178, short ? 20 + (bh + 3) + (ch + 3) + bh + 3 : hWant, "MATCH SETUP");
+    const noTeams = !wide && hFull > tall && hFull - 17 <= tall;      // all but the two team names
+    const short = hFull > tall && !noTeams;
+    const s = sheet(ctx, L, wide ? 264 : 178, short ? bare(rowsD) : noTeams ? hFull - 17 : hFull, "MATCH SETUP");
     let y = s.cy;
-    if (!short) {
+    if (!short && !noTeams) {
     /* tonight's fixture */
     const halfW = Math.floor((s.cw - 13) / 2);
     fill(ctx, s.cx, y, halfW, 13, T.blue); fill(ctx, s.cx, y, halfW, 1, T.blueLt);
@@ -740,6 +772,8 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     fill(ctx, s.cx + halfW + 13, y, s.cw - halfW - 13, 13, T.orange); fill(ctx, s.cx + halfW + 13, y, s.cw - halfW - 13, 1, T.orangeLt);
     tx(ctx, TEAM.orange.name, s.cx + halfW + 13 + (s.cw - halfW - 13) / 2, y + 3, T.ink, "center");
     y += 13 + 4;
+    }
+    if (!short) {
     tx(ctx, "OPPONENT", s.cx + 1, y, T.dim);
     tx(ctx, ui.skin && ui.skin !== "blue" ? "YOU: " + skinOf(ui.skin).name : "YOU ARE BLUE", s.cx + s.cw - 1, y, T.blueLt, "right");
     y += 9;
@@ -750,7 +784,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
       button(ctx, hit, ui, cx, cy, dw, bh, C.AI_DIFFICULTIES[i], "diff:" + i, { sel: ui.difficulty === i });
     }
     y += rowsD * (bh + 3);
-    if (!short) { y += 2; tx(ctx, "CONTROLS STYLE", s.cx + 1, y, T.dim); y += 9; }
+    if (!short) { y += 2; tx(ctx, "CONTROL STYLE", s.cx + 1, y, T.dim); y += 9; }
     const cw2 = Math.floor((s.cw - 3) / 2);
     button(ctx, hit, ui, s.cx, y, cw2, ch, "ASSISTED", "assisted", { sel: !!ui.assisted, sub: "EASY" });
     button(ctx, hit, ui, s.cx + cw2 + 3, y, s.cw - cw2 - 3, ch, "CLASSIC", "classic", { sel: !ui.assisted, sub: "PRO" });
@@ -815,10 +849,12 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   function garage(ctx, v, ui, hit) {
     const L = layoutOf(v), bh = pressH(L), list = C.SKINS;
     const room = L.UW - L.safe.l - L.safe.r - 2;
-    const two = room >= 300;
-    const per = two ? 5 : 3, rows = Math.ceil(list.length / per);
     const tall = L.UH - L.safe.t - L.safe.b;
-    const ch = two ? Math.max(bh, Math.min(38, Math.floor((tall - 20 - bh - 16) / rows))) : Math.max(bh, 30);
+    /* a small sideways phone: too short for one column, so the taxi stands beside a 3 x 3 paint shop */
+    const snug = room < 300 && room >= 240 && tall < 20 + 36 + 22 + 3 * (Math.max(bh, 30) + 3) + 3 + bh + 8;
+    const two = room >= 300 || snug;
+    const per = two && !snug ? 5 : 3, rows = Math.ceil(list.length / per);
+    const ch = snug ? Math.max(bh, Math.floor((tall - 20 - bh - 11) / rows) - 3) : two ? Math.max(bh, Math.min(38, Math.floor((tall - 20 - bh - 16) / rows))) : Math.max(bh, 30);
     const big = two ? 0 : Math.max(36, Math.min(80, tall - 20 - 24 - rows * (ch + 3) - bh - 18));
     const hWant = two ? 20 + Math.max(rows * (ch + 3) + bh + 3, 96) + 8 : 20 + big + 22 + rows * (ch + 3) + 3 + bh + 8;
     const s = sheet(ctx, L, two ? Math.min(360, room) : Math.min(186, room), hWant, "MY TAXI");
@@ -888,22 +924,37 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const rows = L.touch ? HELP_TOUCH : onTv() ? HELP_TV : HELP_KEYS;
     const wWant = L.UW >= 260 ? 250 : 178;
     const goal = "PUT THE BALL IN THE ORANGE GOAL. MOST GOALS IN 5 MINUTES WINS.";
-    const lines = wrap(goal, Math.min(wWant, L.UW - L.safe.l - L.safe.r - 2) - 12);
-    const rh = L.UH - L.safe.t - L.safe.b >= 20 + lines.length * 9 + 4 + rows.length * 11 + 4 + bh + 8 ? 11 : 9;
-    const s = sheet(ctx, L, wWant, 20 + lines.length * 9 + 4 + rows.length * rh + 4 + bh + 8, "HOW TO PLAY");
+    let kw = 0;
+    for (let i = 0; i < rows.length; i++) kw = Math.max(kw, tw(rows[i][0]) + 6);
+    /* wrap to the width the card really gets; what does not fit on one line goes on two */
+    let lines, says, rh, hWant;
+    const fit = function (w) {
+      let n = 0;
+      lines = wrap(goal, w - 12); says = [];
+      for (let i = 0; i < rows.length; i++) { says.push(wrap(rows[i][1], w - 10 - kw - 6)); n += says[i].length - 1; }
+      const rest = 20 + lines.length * 9 + 4 + n * 9 + 4 + bh + 8;
+      rh = L.UH - L.safe.t - L.safe.b >= rest + rows.length * 11 ? 11 : 9;
+      hWant = rest + rows.length * rh;
+    };
+    const w0 = Math.min(wWant, L.UW - L.safe.l - L.safe.r - 2);
+    fit(w0);
+    const w1 = place(L, wWant, hWant).w;
+    if (w1 < w0) fit(w1);
+    /* no room under the lines for BACK (sideways, both browser bars showing): it goes beside them */
+    const beside = L.touch && hWant > L.UH - L.safe.t - L.safe.b && w1 >= 240;
+    if (beside) hWant -= bh + 7;
+    const s = sheet(ctx, L, wWant, hWant, "HOW TO PLAY");
     let y = s.cy;
     for (let i = 0; i < lines.length; i++) { tx(ctx, lines[i], s.cx + 1, y, T.yellow); y += 9; }
     y += 4;
-    let kw = 0;
-    for (let i = 0; i < rows.length; i++) kw = Math.max(kw, tw(rows[i][0]) + 6);
     for (let i = 0; i < rows.length; i++) {
       fill(ctx, s.cx, y - 1, kw, 9, T.paper);
       if (rh >= 11) fill(ctx, s.cx, y + 8, kw, 1, T.mute);
       tx(ctx, rows[i][0], s.cx + kw / 2 + 0.5, y, T.ink, "center");
-      tx(ctx, rows[i][1], s.cx + kw + 5, y, T.paper);
-      y += rh;
+      for (let j = 0; j < says[i].length; j++) tx(ctx, says[i][j], s.cx + kw + 5, y + j * 9, T.paper);
+      y += rh + (says[i].length - 1) * 9;
     }
-    button(ctx, hit, ui, s.cx, s.y + s.h - bh - 5, Math.min(s.cw, 90), bh, "BACK", "menu", { icon: "left" });
+    button(ctx, hit, ui, beside ? s.cx + s.cw - 84 : s.cx, s.y + s.h - bh - 5, beside ? 84 : Math.min(s.cw, 90), bh, "BACK", "menu", { icon: "left" });
   }
 
   function paused(ctx, v, ui, hit) {
@@ -945,11 +996,13 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     tx(ctx, tabW > 68 ? TEAM.orange.name : TEAM.orange.code, x + w - tabW / 2, y + 11, T.ink, "center");
     fill(ctx, cx - 37, y, 74, 30, T.ink);
     fill(ctx, cx - 1, y + 13, 3, 3, T.mute);
+    /* two figures are twice as wide: at half the size they stay off each other */
+    const big = Math.max(parts[0].length, (parts[1] || "0").length) > 1 ? 1 : 2;
     const sl = function (str, at, px) {
       if (t < at) return;
       const punch = !ui.rm && t - at < 0.09;
-      const sc = punch ? 3 : 2;
-      tx(ctx, str, px + 1, y + (punch ? -6 : 1), punch ? T.yellow : T.paper, "center", { font: "d", scale: sc });
+      const sc = punch ? big + 1 : big;
+      tx(ctx, str, px + 1, y + (big === 1 ? 8 : 1) - (punch ? 7 : 0), punch ? T.yellow : T.paper, "center", { font: "d", scale: sc });
     };
     sl(parts[0], 0.45, cx - 19);
     sl(parts[1] || "0", 0.75, cx + 19);
@@ -986,7 +1039,8 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   function careerBlock(ctx, x, y, w, ft, ui) {
     const c = ft.career;
     if (!c || !c.played) {
-      tx(ctx, ft.mode === "free" ? "FREE PLAY - NOT ON YOUR RECORD" : "", x + w / 2, y + 2, T.dim, "center");
+      const says = ft.mode === "free" ? wrap("FREE PLAY - NOT ON YOUR RECORD", w) : [];
+      for (let i = 0; i < says.length; i++) tx(ctx, says[i], x + w / 2, y + 2 + i * 9, T.dim, "center");
       return;
     }
     fill(ctx, x, y, w, 1, T.edge);
@@ -1009,7 +1063,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const ft = ui.fullTime;
     const t = ui.ftT == null ? 99 : ui.ftT;
     const W = L.UW, H = L.UH, sf = L.safe;
-    const two = W - sf.l - sf.r >= 300;
+    const room = W - sf.l - sf.r, under = below(L);
     if (!ft) {
       /* no result to show: still never a dead end */
       const s0 = sheet(ctx, L, 160, 20 + bh * 2 + 12, "FULL TIME");
@@ -1022,30 +1076,58 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const won = ft.unlocked || [];
     const head = won.length > 1 ? won.length + " NEW PAINT JOBS IN MY TAXI!" :
       won.length ? "NEW PAINT JOB: " + won[0] + "!" : ft.lines[0] || "";
+    let hl = wrap(head, Math.min(178, room - 2) - 14);
+    /* one column: the full card, then one with closer lines, then one without the career record */
+    const body = 20 + 30 + 22 + hl.length * 9 + nStat * 9 + bh * 2 + 3;
+    const two = room >= 300 || (room >= 240 && body + 41 > under);
     if (two) {
-      const hWant = Math.max(20 + 30 + 5 + 22 + 5 + bh * 2 + 3 + 8, 20 + 11 + nStat * 9 + 4 + 28 + 6);
-      const s = sheet(ctx, L, Math.min(360, W - sf.l - sf.r - 2), hWant, ft.title);
+      const wWant = Math.min(360, room - 2);
+      const high = function (g, end) {
+        return Math.max(20 + 30 + g + 22 + g + bh * 2 + 3 + end + 2, 20 + 2 + hl.length * 9 + nStat * 9 + (g > 2 ? 4 + 28 + 6 : 2 + 27 + 2));
+      };
+      const fit = function (g, end) {      // the top line wraps to the column it gets
+        hl = [head];
+        const w = place(L, wWant, high(g, end)).w - 10;
+        hl = wrap(head, w - Math.floor(w * 0.46) - 8);
+        return high(g, end);
+      };
+      let gap = 5, end = 6, hWant = fit(gap, end);
+      if (hWant > under && place(L, wWant, hWant).w < 262) { gap = 2; end = 2; hWant = fit(gap, end); }
+      if (hWant > L.UH - sf.t - sf.b) {
+        /* shorter still (both browser bars showing): the top line goes into the red strip, the buttons
+           side by side, and the career record waits for the title screen */
+        const q = sheet(ctx, L, wWant, 20 + 30 + 1 + 22 + 3 + bh + 4, ft.title);
+        const qw = Math.floor(q.cw * 0.46), qx = q.cx + qw + 8, qr = q.cw - qw - 8, qy = q.y + q.h - 4 - bh;
+        const line = tw(ft.title, "d") + tw(head) + 34 <= q.w ? head : head.replace(" IN MY TAXI", "");
+        fill(ctx, q.x + q.w - 32, q.y + 1, 31, 15, T.ink);
+        tx(ctx, line, q.x + q.w - 5, q.y + 5, T.yellow, "right");
+        verdictStamp(ctx, q.cx, q.cy + scoreBlock(ctx, q.cx, q.cy, qw, ft, ui, t) + 1, qw, ft, ui, t);
+        statTable(ctx, qx, q.cy + 1, qr, ft, t);
+        button(ctx, hit, ui, q.cx, qy, qw, bh, "REMATCH", "rematch", { primary: true, big: bh >= 18 });
+        button(ctx, hit, ui, qx, qy, qr, bh, "MENU", "menu", { icon: "left" });
+        if (L.fs && ui.fsShown) cornerButtons(ctx, L, ui, hit, false);
+        return;
+      }
+      const s = sheet(ctx, L, wWant, hWant, ft.title);
       const lw = Math.floor(s.cw * 0.46), rx = s.cx + lw + 8, rw = s.cw - lw - 8;
-      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, lw, ft, ui, t) + 5;
+      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, lw, ft, ui, t) + gap;
       verdictStamp(ctx, s.cx, y, lw, ft, ui, t);
-      const by = s.y + s.h - 6 - bh * 2 - 3;
+      const by = s.y + s.h - (gap > 2 ? 6 : 4) - bh * 2 - 3;
       button(ctx, hit, ui, s.cx, by, lw, bh, "REMATCH", "rematch", { primary: true, big: bh >= 18 });
       button(ctx, hit, ui, s.cx, by + bh + 3, lw, bh, "MENU", "menu", { icon: "left" });
-      const hl = wrap(head, rw);
-      tx(ctx, hl[0] || "", rx + rw / 2, s.cy, T.yellow, "center");
-      y = statTable(ctx, rx, s.cy + 11, rw, ft, t) + 4;
-      careerBlock(ctx, rx, Math.min(y, s.y + s.h - 32), rw, ft, ui);
+      for (let i = 0; i < hl.length; i++) tx(ctx, hl[i], rx + rw / 2, s.cy + i * 9, T.yellow, "center");
+      y = statTable(ctx, rx, s.cy + 2 + hl.length * 9, rw, ft, t) + (gap > 2 ? 4 : 2);
+      careerBlock(ctx, rx, Math.min(y, s.y + s.h - (gap > 2 ? 32 : 28)), rw, ft, ui);
     } else {
-      const hl = wrap(head, 164);
-      const hWant = 20 + 30 + 5 + 22 + 4 + hl.length * 9 + 3 + nStat * 9 + 5 + 28 + 5 + bh * 2 + 3 + 7;
-      const s = sheet(ctx, L, 178, hWant, ft.title);
-      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, s.cw, ft, ui, t) + 5;
+      const snug = body + 57 > under, record = body + 41 <= under || !snug;
+      const s = sheet(ctx, L, 178, body + (!snug ? 57 : record ? 41 : 12), ft.title);
+      let y = s.cy + scoreBlock(ctx, s.cx, s.cy, s.cw, ft, ui, t) + (snug ? 2 : 5);
       verdictStamp(ctx, s.cx, y, s.cw, ft, ui, t);
-      y += 22 + 4;
+      y += 22 + (snug ? 3 : 4);
       for (let i = 0; i < hl.length; i++) { tx(ctx, hl[i], s.cx + s.cw / 2, y, T.yellow, "center"); y += 9; }
-      y = statTable(ctx, s.cx, y + 3, s.cw, ft, t) + 5;
-      careerBlock(ctx, s.cx, y, s.cw, ft, ui);
-      const by = s.y + s.h - 6 - bh * 2 - 3;
+      y = statTable(ctx, s.cx, y + (snug ? 1 : 3), s.cw, ft, t) + (snug ? 2 : 5);
+      if (record) careerBlock(ctx, s.cx, y, s.cw, ft, ui);
+      const by = s.y + s.h - (snug ? 4 : 6) - bh * 2 - 3;
       button(ctx, hit, ui, s.cx, by, s.cw, bh, "REMATCH", "rematch", { primary: true, big: bh >= 18 });
       button(ctx, hit, ui, s.cx, by + bh + 3, s.cw, bh, "MENU", "menu", { icon: "left" });
     }
