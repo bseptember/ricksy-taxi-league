@@ -102,6 +102,11 @@
 <script src="js_parts/02_math.js"></script>
 <script src="js_parts/03_sprites.js"></script>
 <script src="js_parts/03b_art.js"></script>
+<script>
+  /* make the pictures while the other scripts are still on their way, but show the
+     loading cover first; if the game boots before this runs, boot makes them itself */
+  requestAnimationFrame(function () { setTimeout(function () { RTL.art.bake(); }, 0); });
+</script>
 <script src="js_parts/03c_arenas.js"></script>
 <script src="js_parts/04_audio.js"></script>
 <script src="js_parts/05_world.js"></script>
@@ -117,7 +122,8 @@
   /* hide splash once the game boots */
   window.addEventListener("rtl:booted", function () {
     var s = document.getElementById("splash");
-    if (s) { s.style.opacity = "0"; setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 300); }
+    /* the menu is there: a tap during the fade belongs to it, not to the cover */
+    if (s) { s.style.pointerEvents = "none"; s.style.opacity = "0"; setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 300); }
   });
 </script>
 </body>
