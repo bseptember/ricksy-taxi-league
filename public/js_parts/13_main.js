@@ -953,7 +953,12 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     if (nav.ignore > 0) { nav.ignore--; nav.depth = d; return; }
     const back = d < nav.depth;
     nav.depth = d;
-    if (back) { backAction(); navDrop(); }
+    if (!back) return;
+    const inMatch = S.screen === "playing";
+    backAction(); navDrop();
+    /* that was the last entry and the match goes on: step forward onto the one
+       just left. Nothing new is written, so Back again and again stays in the match. */
+    if (inMatch && d === 0) { try { window.history.forward(); } catch (err) { /* history unavailable */ } }
   }
 
   /* ---------------- pointer + keys for menus ---------------- */
