@@ -50,7 +50,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
   }
   /* one reused options record: the HUD prints text every frame */
   const TXO = { color: null, align: null, font: null, scale: 0, shadow: null, alpha: null, slant: 0 };
-  const NOOPT = {}, O_D = { font: "d" }, O_SH_BLUE = { shadow: T.blueDk };
+  const NOOPT = {}, O_D = { font: "d" }, O_SH_BLUE = { shadow: T.blueDk }, O_LIT = { color: T.yellow, align: "center" };
   function tx(ctx, str, x, y, color, align, o) {
     const q = o || NOOPT;
     TXO.color = color; TXO.align = align; TXO.font = q.font; TXO.scale = q.scale;
@@ -329,6 +329,11 @@ RTL.ui = (function (C, m, spr, render, input, events) {
         cy = m.clamp(st.cy / up, L.stick.y + 12, L.stick.y + L.stick.h - 12);
       }
       const reach = Math.min(deck.R - 6, 13);
+      if (ui.lesson === 1 && !live && (ui.rm || (Math.floor(v.time * 2.5) & 1) === 0)) {
+        /* a newcomer: the four arrows light up until the stick is pushed */
+        spr.icon(ctx, "up", cx, cy - deck.R + 6, O_LIT); spr.icon(ctx, "down", cx, cy + deck.R - 6, O_LIT);
+        spr.icon(ctx, "left", cx - deck.R + 5, cy, O_LIT); spr.icon(ctx, "right", cx + deck.R - 5, cy, O_LIT);
+      }
       const kx = Math.round(cx + (live ? st.dx : 0) * reach), ky = Math.round(cy + (live ? st.dy : 0) * reach);
       disc(ctx, kx, ky + 2, 9, T.ink);
       disc(ctx, kx, ky, 9, live ? T.yellow : T.steel);
@@ -388,7 +393,8 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     if (b.x < P.x + 2 || b.x > P.x + P.w - 2 || b.y < P.y + 2 || b.y > P.y + P.h - 2) {
       /* without a deck the score bug owns the top-left corner */
       const top = L.deck === "none" ? L.safe.t + 42 : mg + 6;
-      const x = Math.round(m.clamp(b.x, P.x + mg, P.x + P.w - mg)), y = Math.round(m.clamp(b.y, P.y + top, P.y + P.h - mg));
+      const low = lessonOf(v, ui) ? 15 : 0;      // above a newcomer's line
+      const x = Math.round(m.clamp(b.x, P.x + mg, P.x + P.w - mg)), y = Math.round(m.clamp(b.y, P.y + top, P.y + P.h - mg - low));
       const dx = b.x - x, dy = b.y - y;
       const ic = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
       slab(ctx, x - 8, y - 8, 17, 17, T.ink, T.steel, null);
@@ -474,11 +480,16 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     let y = P.y + Math.round(P.h * 0.66);
     /* never on top of your own taxi: below its back bumper, as far as the picture goes */
     const car = v.playerCar;
+    let more = false;
     if (car) {
       const back = toUI(L, car.x - Math.cos(car.heading) * 2.6, car.y - Math.sin(car.heading) * 2.6, 0).y;
       let end = P.y + P.h - 1;
       if (L.deck === "none") end = L.UH - L.safe.b - (x < L.safe.l + 145 ? 16 : 0);      // the boost meter and speed
       if (back > y - 20) y = Math.max(y, Math.min(Math.round(back) + 3, end - 36));
+      /* nor on the ball, where the picture is high enough for both */
+      const by = v.ball ? Math.round(toUI(L, v.ball.x, v.ball.y, 0).y) + 7 : 0;
+      if (by > y && by <= end - 36) y = by;
+      more = ui.lesson === 1 && y + 45 <= end;
     }
     drop(ctx, x, y, w, 13);
     fill(ctx, x, y, wa, 13, T.blue); tx(ctx, a, x + 5, y + 3, T.paper, "left", { shadow: T.blueDk });
@@ -487,10 +498,24 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     const l1 = ui.skin && ui.skin !== "blue" ? "YOUR TAXI: " + skinOf(ui.skin).name : "YOU ARE BLUE", l2 = "SCORE IN THE ORANGE GOAL";
     const w2 = Math.max(tw(l2) + 12, w);
     const x2 = Math.round(P.x + (P.w - w2) / 2);
-    fill(ctx, x2, y + 15, w2, 21, T.ink);
+    fill(ctx, x2, y + 15, w2, more ? 30 : 21, T.ink);
     fill(ctx, x2, y + 15, w2, 1, T.steel);
     tx(ctx, l1, P.x + P.w / 2, y + 18, T.blueLt, "center");
     tx(ctx, l2, P.x + P.w / 2, y + 27, T.paper, "center");
+    if (more) tx(ctx, LESSON[1], P.x + P.w / 2, y + 36, T.yellow, "center");
+  }
+  /* a newcomer on a phone: one line at the foot of the picture, next to the stick (main counts the steps) */
+  const LESSON = [null, "PUSH THE STICK TO DRIVE", "HIT THE BALL", "TAP SHOT BY THE BALL"];
+  function lessonOf(v, ui) {
+    return v.match.state === "play" && !(ui.banner && ui.banner.t > 0) ? LESSON[ui.lesson || 0] : null;
+  }
+  function lesson(ctx, L, v, ui) {
+    const s = lessonOf(v, ui);
+    if (!s) return;
+    const P = L.playU, w = tw(s) + 12, x = Math.round(P.x + (P.w - w) / 2), y = P.y + P.h - 15;
+    fill(ctx, x, y, w, 13, T.ink);
+    fill(ctx, x, y, w, 1, T.steel);
+    tx(ctx, s, P.x + P.w / 2, y + 3, T.yellow, "center");
   }
   /* the player's taxi was demolished: say so, and when it is back */
   function wrecked(ctx, L, v, ui) {
@@ -591,6 +616,7 @@ RTL.ui = (function (C, m, spr, render, input, events) {
     }
     introCard(ctx, L, v, ui);
     keyHints(ctx, L, v, ui);
+    lesson(ctx, L, v, ui);
     wrecked(ctx, L, v, ui);
     banner(ctx, L, ui);
     countdown(ctx, L, ui);

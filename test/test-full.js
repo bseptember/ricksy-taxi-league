@@ -37,7 +37,7 @@ const listeners = {};
 const pushes = [];
 const forwards = [];
 global.window = {
-  history: { state: null, pushState: (st) => { pushes.push(st); }, go: () => {}, forward: () => { forwards.push(1); } },
+  history: { state: null, pushState: (st) => { pushes.push(st); }, go: (n) => { if (n > 0) forwards.push(n); } },
   addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
   removeEventListener: () => {},
   devicePixelRatio: 2,
@@ -263,19 +263,24 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   M.act("kickoff");
   ok(M.S.screen === "playing" && Q.match.mode === "match", "KICK OFF starts the match");
   press();
-  ok(Q.nav.depth === 3, "ONE press in a run banks all three entries, so Back x3 with no touch stays on the site");
+  ok(Q.nav.depth === 12, "ONE press in a run banks all twelve entries, so a burst of Backs with no touch stays on the site");
   press(); press(); press();
-  ok(pushes.length === 3 && Q.nav.depth === 3, "a run banks up to three entries, one per press");
+  ok(pushes.length === 12 && Q.nav.depth === 12, "a run banks up to twelve entries and no more");
   /* (two were already in hand from the grounds and setup sheets) */
   const before = pushes.length;
-  pop(2);
+  forwards.length = 0;
+  pop(11);
   ok(M.S.screen === "playing" && M.S.paused === true && pushes.length === before, "Back during a run pauses; popstate writes nothing");
-  pop(1);
+  ok(forwards.join() === "1", "and steps forward onto the entry just left, so the next Back finds them all in hand");
+  pop(12);
+  ok(M.S.paused === true, "that step forward is not taken for a Back");
+  pop(11);
   ok(M.S.screen === "playing" && M.S.paused === false && pushes.length === before, "Back again closes the pause sheet; still in the game");
-  ok(forwards.length === 0, "with entries still in hand Back only closes one thing");
+  forwards.length = 0;
   pop(0);
-  ok(M.S.screen === "playing" && M.S.paused === true, "a third Back still lands inside the game");
-  ok(forwards.length === 1 && pushes.length === before, "the last entry spent mid-match: step forward onto it again, writing nothing, so a fourth Back stays in the game");
+  ok(M.S.screen === "playing" && M.S.paused === true, "a burst that eats them all still lands inside the game");
+  ok(forwards.join() === "12" && pushes.length === before, "and puts all twelve back in hand, writing nothing");
+  pop(12);
   ok(has(ids(), ["resume", "restartMatch", "toggleSound", "quit"]), "pause sheet: resume, restart, sound, quit");
   M.act("resume");
 
