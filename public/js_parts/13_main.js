@@ -430,6 +430,8 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     S.screen = "playing"; S.paused = false; S.screenT = 0;
     S.focus = null; S.press = null;
     S.won = null;
+    /* touch screens only (keys and remotes have their own bar), until one match has been finished */
+    S.lesson = L.touch && !S.stats.played ? 1 : 0; S.lessonT = 0;
     audio.music("match");
   }
 
@@ -516,6 +518,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   function drainEvents() {
     const live = match.mode !== "attract";
     for (const e of match.events) {
+      if (live) taught(e);
       if (e.type === "goal") {
         /* the score is ALREADY applied by the sim's goal detector
            (06_sim.js scoreGoal) — do not increment it again here, or the
@@ -659,6 +662,19 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     const n = Math.ceil(match.t);
     if (n <= 5 && n > 0 && n !== S.lastTick) { S.lastTick = n; audio.play("score_tick", 6 - n); }
   }
+  /* a newcomer's first steps on a phone (S.lesson, drawn by ui): 1 push the stick,
+     2 hit the ball, 3 use SHOT, 0 done. Words only: nothing in the match changes. */
+  function teach(p1, dt) {
+    if (!S.lesson || match.state !== "play") return;
+    if (S.lesson === 1 && Math.abs(p1.steer) + Math.abs(p1.throttle) > 0.05) S.lesson = 2;
+    else if (S.lesson === 3) { S.lessonT += dt; if (S.lessonT > 12) S.lesson = 0; }
+  }
+  function taught(e) {
+    if (S.lesson === 2 && (e.type === "kick" || e.type === "carry") && e.who === "P1") {
+      S.lesson = 3;
+      if (!S.banner) S.banner = { text: "FIRST TOUCH!", sub: "", t: 1.2, total: 1.2, big: false, color: C.TV.green };
+    } else if (S.lesson === 3 && e.type === "shot" && e.team === "blue" && inputs.P1.shoot) S.lesson = 0;
+  }
   /* SHOT or CARRY with the ball out of reach shows the reach; BOOST on an empty tank clicks */
   let was = { shoot: false, carry: false, boost: false };
   function missed(p1, car) {
@@ -754,7 +770,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       match.firstDriveT += dt;
     }
     if (S.banner) S.banner.t -= dt;
-    if (!attract) lastSeconds();
+    if (!attract) { lastSeconds(); teach(p1, dt); }
     if (!attract && match.state === "play") missed(p1, cars[0]);
 
     sim.step(match, cars, ball, { P1: p1, AI: inputs.AI }, dt, rng);
@@ -915,11 +931,13 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   /* ---------------- ways out: Back never leaves the site mid-view ----------------
      Chrome on Android skips history entries that were written without a
      touch, so entries are written ONLY from real presses (pointerup / key),
-     one per press, never inside popstate. A run keeps up to three entries in
-     hand so Back, Back during a match still lands inside the game. */
-  const nav = { depth: 0, ignore: 0 };
+     never inside popstate. A run keeps NAV_RUN entries in hand and every Back in
+     a match steps forward onto the last one again, so only presses that come
+     faster than the page can answer use them up. */
+  const NAV_RUN = 12;
+  const nav = { depth: 0, ignore: 0, top: 0 };      // top: the last entry written by a press
   function navWant() {
-    return S.screen === "menu" || S.screen === "boot" ? 0 : S.screen === "playing" ? 3 : S.screen === "matchSetup" ? 2 : 1;
+    return S.screen === "menu" || S.screen === "boot" ? 0 : S.screen === "playing" ? NAV_RUN : S.screen === "matchSetup" ? 2 : 1;
   }
   function navArm() {
     try {
@@ -927,7 +945,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
       /* one real press may write all the entries it wants (Chrome counts the press, not the entries) */
       while (nav.depth < navWant()) {
         window.history.pushState({ rtl: nav.depth + 1 }, "");
-        nav.depth++;
+        nav.top = ++nav.depth;      // a new entry ends the list
       }
     } catch (e) { /* history unavailable: Back simply leaves */ }
   }
@@ -950,15 +968,22 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
   }
   function onPop(e) {
     const d = e && e.state && typeof e.state.rtl === "number" ? e.state.rtl : 0;
-    if (nav.ignore > 0) { nav.ignore--; nav.depth = d; return; }
+    if (nav.ignore > 0) {
+      nav.ignore--; nav.depth = d;
+      /* a slow phone: a card or a match was opened while the title was still putting its
+         history in order, so nothing was written for it. Step onto the old entries instead. */
+      const to = Math.min(nav.top, navWant());
+      if (nav.ignore === 0 && to > d) { try { window.history.go(to - d); } catch (err) { /* history unavailable */ } }
+      return;
+    }
     const back = d < nav.depth;
     nav.depth = d;
     if (!back) return;
     const inMatch = S.screen === "playing";
     backAction(); navDrop();
-    /* that was the last entry and the match goes on: step forward onto the one
-       just left. Nothing new is written, so Back again and again stays in the match. */
-    if (inMatch && d === 0) { try { window.history.forward(); } catch (err) { /* history unavailable */ } }
+    /* the match goes on: step forward onto the last entry again.
+       Nothing new is written, so Back again and again stays in the match. */
+    if (inMatch && nav.top > d) { try { window.history.go(nav.top - d); } catch (err) { /* history unavailable */ } }
   }
 
   /* ---------------- pointer + keys for menus ---------------- */
@@ -1365,7 +1390,7 @@ RTL.main = (function (C, m, W, sim, ai, events, audio, input, cam, ui, render, a
     /* a reload inside a pushed entry: fall back to the base entry */
     try {
       const hs = window.history.state;
-      if (hs && typeof hs.rtl === "number" && hs.rtl > 0) { nav.ignore++; window.history.go(-hs.rtl); navSettle(); }
+      if (hs && typeof hs.rtl === "number" && hs.rtl > 0) { nav.ignore++; nav.top = hs.rtl; window.history.go(-hs.rtl); navSettle(); }
     } catch (e) { /* */ }
     /* pause on hide; never bank a giant frame on return */
     document.addEventListener("visibilitychange", () => {
