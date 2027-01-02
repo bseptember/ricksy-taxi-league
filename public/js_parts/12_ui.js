@@ -424,7 +424,6 @@ RTL.ui = (function (C, m, spr, render, input, events) {
         sw = Math.min(P.w - 8, sw);
         const sx = Math.round(cx - sw / 2) - slide, sh = 2 + 9 * subs.length;
         fill(ctx, sx, y + ph + 2, sw, sh, T.ink);
-        fill(ctx, sx, y + ph + 2, 3, sh, tm.c);
         for (let i = 0; i < subs.length; i++) tx(ctx, subs[i], sx + sw / 2 + 1, y + ph + 4 + i * 9, T.paper, "center");
       }
       if (b.tag && el > 0.25) {

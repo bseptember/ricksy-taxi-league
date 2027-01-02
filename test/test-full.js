@@ -35,8 +35,9 @@ function fakeCtx() {
 /* ---- minimal DOM stub ---- */
 const listeners = {};
 const pushes = [];
+const forwards = [];
 global.window = {
-  history: { state: null, pushState: (st) => { pushes.push(st); }, go: () => {} },
+  history: { state: null, pushState: (st) => { pushes.push(st); }, go: () => {}, forward: () => { forwards.push(1); } },
   addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f); },
   removeEventListener: () => {},
   devicePixelRatio: 2,
@@ -271,8 +272,10 @@ ok(typeof RTL.ui.hud === "function" && typeof RTL.ui.drawMenu === "function", "u
   ok(M.S.screen === "playing" && M.S.paused === true && pushes.length === before, "Back during a run pauses; popstate writes nothing");
   pop(1);
   ok(M.S.screen === "playing" && M.S.paused === false && pushes.length === before, "Back again closes the pause sheet; still in the game");
+  ok(forwards.length === 0, "with entries still in hand Back only closes one thing");
   pop(0);
   ok(M.S.screen === "playing" && M.S.paused === true, "a third Back still lands inside the game");
+  ok(forwards.length === 1 && pushes.length === before, "the last entry spent mid-match: step forward onto it again, writing nothing, so a fourth Back stays in the game");
   ok(has(ids(), ["resume", "restartMatch", "toggleSound", "quit"]), "pause sheet: resume, restart, sound, quit");
   M.act("resume");
 
